@@ -86,6 +86,36 @@ PYTHONPATH=$(pwd) .venv/bin/python3 -m trading_bot.bot --mode mt5 \
   --sl-pips 70 --tp-pips 70
 ```
 
+Spec-v2 (200 EMA high/low channel first-retest model):
+
+```bash
+PYTHONPATH=$(pwd) .venv/bin/python3 -m trading_bot.bot --mode mt5 \
+  --signal-model ema200_retest \
+  --retest-expiry-bars 3 \
+  --entry-on-touch
+```
+
+### Spec-v2 Migration Profile (5m/15m/30m)
+
+For strict spec-v2 behavior in webhook mode (200 EMA high/low first-retest, independent per-timeframe state), set these values in `.env`:
+
+MT5_SIGNAL_MODEL=ema200_retest
+MT5_ENTRY_ON_TOUCH=False
+MT5_RETEST_EXPIRY_BARS=0
+TV_ALLOWED_TIMEFRAMES=5m,15m,30m
+TV_POSITION_POLICY=single_timeframe
+MT5_AUTO_MAGIC=True
+MT5_ALLOW_MULTIPLE_POSITIONS=False
+
+Then start webhook mode:
+
+PYTHONPATH=$(pwd) .venv/bin/python3 -m trading_bot.bot --mode tv-webhook --interval 15m --limit 500 --tv-host 0.0.0.0 --tv-port 8080 --tv-path /tradingview/webhook --tv-position-policy single_timeframe
+
+Notes:
+- `TV_POSITION_POLICY=single_timeframe` means one open position per symbol+timeframe.
+- Keep `MT5_AUTO_MAGIC=True` so each timeframe maps to a different magic number.
+- If you want entry exactly on wick touch (instead of close confirmation), set `MT5_ENTRY_ON_TOUCH=True`.
+
 ### TradingView Webhook -> MT5
 
 ```bash
@@ -119,6 +149,10 @@ Accepted `side` values: `buy`, `sell`, `long`, `short`.
 - Rejects unauthorized secrets.
 - Optional allowlists for symbol/timeframe and source IP.
 - Skips new entries if an MT5 position is already open for symbol/magic.
+- Supports explicit position policy:
+  - `single_global` (default): one position per symbol.
+  - `single_timeframe`: one position per symbol+timeframe.
+  - `allow_multiple`: no position gate.
 - Applies spread gate before entry.
 - Stores execution state in `MT5_STATE_FILE`.
 - Runs a background management loop in webhook mode to actively manage open positions after entry.
@@ -130,10 +164,12 @@ Script file:
 
 - `scripts/tradingview_playbit_ema.pine`
 
-Current script supports two signal modes:
+Current script supports multiple signal modes:
 
 - `EMA Touch` (default): signal when price touches selected EMA and closes on one side.
 - `Continuation`: breakout -> retest -> confirmation state machine.
+- `Channel Retest`: channel-bias retest mode.
+- `200 Channel Retest (Spec v2)`: EMA(high, 200)/EMA(low, 200) state flip + first-retest logic.
 
 `alertcondition` lines are included for long and short webhook JSON alerts.
 
@@ -220,6 +256,9 @@ The runtime reads `.env` through `trading_bot/config.py`.
 | `MT5_BASE_MAGIC` | `20260629` |
 | `MT5_ALLOW_MULTIPLE_POSITIONS` | `False` |
 | `MT5_SIGNAL_DEBUG` | `False` |
+| `MT5_SIGNAL_MODEL` | `legacy` | `legacy` or `ema200_retest` |
+| `MT5_RETEST_EXPIRY_BARS` | `0` | `0` disables expiry |
+| `MT5_ENTRY_ON_TOUCH` | `False` | Use touch-only retest trigger |
 
 ### TradingView Webhook
 
@@ -232,6 +271,7 @@ The runtime reads `.env` through `trading_bot/config.py`.
 | `TV_ALLOWED_SYMBOLS` | empty list | CSV allowlist |
 | `TV_ALLOWED_TIMEFRAMES` | empty list | CSV allowlist |
 | `TV_ALLOWED_SOURCE_IPS` | empty list | CSV IP/CIDR allowlist |
+| `TV_POSITION_POLICY` | `single_global` | `single_global`, `single_timeframe`, `allow_multiple` |
 
 ## Windows VPS: Auto Start + Weekend Reboot
 

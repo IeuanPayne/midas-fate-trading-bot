@@ -1,6 +1,10 @@
 import pandas as pd
 
-from trading_bot.backtest import ema_channel_backtest, prepare_ema_channel_signals
+from trading_bot.backtest import (
+    ema_channel_backtest,
+    prepare_ema200_channel_signals,
+    prepare_ema_channel_signals,
+)
 
 
 def test_prepare_ema_channel_signals_includes_columns():
@@ -79,3 +83,56 @@ def test_ema_channel_backtest_returns_expected_keys():
     assert "pnl" in results
     assert "final_equity" in results
     assert "num_trades" in results
+
+
+def test_prepare_ema200_channel_signals_emits_first_retest_long():
+    # Build a sequence with a bearish phase, bullish breakout across the 200 channel,
+    # then first retest of the channel top followed by close above it.
+    close = [100.0] * 60 + [95.0] * 40 + [120.0] * 12 + [110.0, 122.0]
+    high = [value + 1.0 for value in close]
+    low = [value - 1.0 for value in close]
+    low[-2] = 105.0
+
+    df = pd.DataFrame(
+        {
+            "open": close,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": [1] * len(close),
+            "open_time": pd.date_range("2024-01-01", periods=len(close), freq="1min"),
+            "close_time": pd.date_range("2024-01-01", periods=len(close), freq="1min"),
+        }
+    )
+
+    signals = prepare_ema200_channel_signals(df, ema_len=50, include_state=True)
+
+    assert signals["long_signal"].any()
+    assert not signals.iloc[-1]["short_signal"]
+
+
+def test_ema_channel_backtest_supports_ema200_retest_model():
+    close = [100.0] * 60 + [95.0] * 40 + [120.0] * 12 + [110.0, 122.0, 124.0, 125.0]
+    low = [value - 1.0 for value in close]
+    low[-4] = 105.0
+    df = pd.DataFrame(
+        {
+            "open": close,
+            "high": [value + 1.0 for value in close],
+            "low": low,
+            "close": close,
+            "volume": [1] * len(close),
+            "open_time": pd.date_range("2024-01-01", periods=len(close), freq="1min"),
+            "close_time": pd.date_range("2024-01-01", periods=len(close), freq="1min"),
+        }
+    )
+
+    results = ema_channel_backtest(
+        df,
+        initial_capital=1000.0,
+        pct_per_trade=0.1,
+        signal_model="ema200_retest",
+    )
+
+    assert isinstance(results, dict)
+    assert "pnl" in results

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from loguru import logger
 
 from .alerts import send_alert
-from .backtest import in_session_window, prepare_ema_channel_signals
+from .backtest import in_session_window, prepare_ema200_channel_signals, prepare_ema_channel_signals
 from .config import (
     MAX_CONSECUTIVE_LOSSES,
     MAX_DAILY_LOSS_USDT,
@@ -285,7 +285,10 @@ def _maybe_manage_staged_exit(
     staged_trail_pips: float,
     staged_tp4_open: bool,
     latest_close_time: str,
+    state_position_key: str | None = None,
 ) -> bool:
+    position_key = state_position_key or symbol
+
     if not staged_exit_enabled:
         return False
 
@@ -381,7 +384,7 @@ def _maybe_manage_staged_exit(
                 desired_sl = tp1_price
 
         if remaining_qty <= 0:
-            state_store.clear_position(symbol)
+            state_store.clear_position(position_key)
             return True
 
     if tracked.get("trailing_active", False) and not tracked.get("tp2_hit", False):
@@ -458,19 +461,41 @@ def _maybe_manage_staged_exit(
         tracked["tp"] = current_tp
 
     tracked["updated_at"] = latest_close_time
-    state_store.set_position(symbol, tracked)
+    state_store.set_position(position_key, tracked)
     return True
 
 
-def _prepare_strategy_signals(df, fast: int, slow: int, ema2: int, ema4: int, ema5: int):
-    return prepare_ema_channel_signals(
-        df,
-        ema_fast=fast,
-        ema_mid=ema2,
-        ema_slow=slow,
-        ema_slower=ema4,
-        ema_slowest=ema5,
-    )
+def _prepare_strategy_signals(
+    df,
+    fast: int,
+    slow: int,
+    ema2: int,
+    ema4: int,
+    ema5: int,
+    signal_model: str,
+    signal_debug: bool,
+    retest_expiry_bars: int,
+    entry_on_touch: bool,
+):
+    if signal_model == "legacy":
+        return prepare_ema_channel_signals(
+            df,
+            ema_fast=fast,
+            ema_mid=ema2,
+            ema_slow=slow,
+            ema_slower=ema4,
+            ema_slowest=ema5,
+            include_state=signal_debug,
+        )
+    if signal_model == "ema200_retest":
+        return prepare_ema200_channel_signals(
+            df,
+            ema_len=200,
+            include_state=signal_debug,
+            retest_expiry_bars=retest_expiry_bars,
+            entry_on_touch=entry_on_touch,
+        )
+    raise ValueError("signal_model must be one of: legacy, ema200_retest")
 
 
 def _compute_atr_distance(df, period: int) -> float | None:
@@ -505,7 +530,10 @@ def _maybe_apply_trailing_stop(
     trail_atr_period: int,
     trail_atr_mult: float,
     trail_min_step_atr: float,
+    state_position_key: str | None = None,
 ) -> None:
+    position_key = state_position_key or symbol
+
     if not trailing_stop:
         return
 
@@ -605,7 +633,7 @@ def _maybe_apply_trailing_stop(
     tracked["sl"] = normalized_sl
     tracked["updated_at"] = str(df.iloc[-1].get("close_time"))
     if tracked:
-        state_store.set_position(symbol, tracked)
+        state_store.set_position(position_key, tracked)
     logger.info(
         "MT5 trailing stop updated: side={} entry={} mark={} old_sl={} new_sl={} tp={} response={}",
         side,
@@ -629,7 +657,10 @@ def _maybe_apply_break_even_stop(
     break_even_trigger_pips: float,
     break_even_offset_pips: float,
     latest_close_time: str,
+    state_position_key: str | None = None,
 ) -> None:
+    position_key = state_position_key or symbol
+
     if not break_even_enabled or break_even_trigger_pips <= 0 or pip_size <= 0:
         return
 
@@ -682,7 +713,7 @@ def _maybe_apply_break_even_stop(
     tracked["sl"] = normalized_sl
     tracked["updated_at"] = latest_close_time
     if tracked:
-        state_store.set_position(symbol, tracked)
+        state_store.set_position(position_key, tracked)
     logger.info(
         "MT5 break-even stop updated: side={} entry={} mark={} old_sl={} new_sl={} trigger_pips={} offset_pips={} response={}",
         side,
@@ -719,8 +750,11 @@ def _manage_existing_mt5_position(
     staged_trail_pips: float,
     staged_tp4_open: bool,
     magic: int | None,
+    state_position_key: str | None = None,
     entry_mode: bool = True,
 ) -> bool:
+    position_key = state_position_key or symbol
+
     if position is None and tracked_position:
         outcome = None
         outcome_fetcher = getattr(connector, "get_latest_closed_outcome", None)
@@ -759,8 +793,8 @@ def _manage_existing_mt5_position(
                 outcome.close_time if outcome else latest_close_time,
                 outcome.reason if outcome else "state_reconcile",
             )
-            _record_exit_risk_metrics(state_store, symbol, exit_price)
-        state_store.clear_position(symbol)
+            _record_exit_risk_metrics(state_store, position_key, exit_price)
+        state_store.clear_position(position_key)
         return False
 
     if position is None:
@@ -781,6 +815,7 @@ def _manage_existing_mt5_position(
             staged_trail_pips=staged_trail_pips,
             staged_tp4_open=staged_tp4_open,
             latest_close_time=latest_close_time,
+            state_position_key=position_key,
         )
     except Exception as exc:
         if _is_mt5_invalid_stops_error(exc):
@@ -801,6 +836,7 @@ def _manage_existing_mt5_position(
                 break_even_trigger_pips=break_even_trigger_pips,
                 break_even_offset_pips=break_even_offset_pips,
                 latest_close_time=latest_close_time,
+                state_position_key=position_key,
             )
         except Exception as exc:
             if _is_mt5_invalid_stops_error(exc):
@@ -821,6 +857,7 @@ def _manage_existing_mt5_position(
                 trail_atr_period=trail_atr_period,
                 trail_atr_mult=trail_atr_mult,
                 trail_min_step_atr=trail_min_step_atr,
+                state_position_key=position_key,
             )
         except Exception as exc:
             if _is_mt5_invalid_stops_error(exc):
@@ -865,15 +902,18 @@ def manage_mt5_position_cycle(
     staged_trail_pips: float = MT5_STAGED_TRAIL_PIPS,
     staged_tp4_open: bool = MT5_STAGED_TP4_OPEN,
     magic: int | None = MT5_BASE_MAGIC,
+    state_position_key: str | None = None,
     state_file: str = "mt5_trading_state.db",
 ) -> bool:
+    position_key = state_position_key or symbol
+
     state_store = TradingStateStore(state_file)
     df = connector.fetch_rates(symbol, interval=interval, limit=limit)
     if df.empty:
         logger.error("No MT5 candle data available for {} during position management", symbol)
         return False
 
-    tracked_position = state_store.get_position(symbol)
+    tracked_position = state_store.get_position(position_key)
     position = connector.get_net_position(symbol, magic=magic)
     latest_close_time = str(df.iloc[-1].get("close_time"))
 
@@ -900,6 +940,7 @@ def manage_mt5_position_cycle(
         staged_trail_pips=staged_trail_pips,
         staged_tp4_open=staged_tp4_open,
         magic=magic,
+        state_position_key=position_key,
         entry_mode=False,
     )
 
@@ -949,6 +990,9 @@ def run_mt5_trade(
     allow_multiple_positions: bool = MT5_ALLOW_MULTIPLE_POSITIONS,
     lot_per_500_balance: float = MT5_LOT_PER_500_BALANCE,
     signal_debug: bool = False,
+    signal_model: str = "legacy",
+    retest_expiry_bars: int = 0,
+    entry_on_touch: bool = False,
     state_file: str = "mt5_trading_state.db",
 ) -> None:
     """Run one MT5 strategy cycle at candle close."""
@@ -958,14 +1002,17 @@ def run_mt5_trade(
         logger.error("No MT5 candle data available for {}", symbol)
         return
 
-    signals = prepare_ema_channel_signals(
-        df,
-        ema_fast=fast,
-        ema_mid=ema2,
-        ema_slow=slow,
-        ema_slower=ema4,
-        ema_slowest=ema5,
-        include_state=signal_debug,
+    signals = _prepare_strategy_signals(
+        df=df,
+        fast=fast,
+        slow=slow,
+        ema2=ema2,
+        ema4=ema4,
+        ema5=ema5,
+        signal_model=signal_model,
+        signal_debug=signal_debug,
+        retest_expiry_bars=retest_expiry_bars,
+        entry_on_touch=entry_on_touch,
     )
     latest = signals.iloc[-1]
     long_signal = bool(latest["long_signal"])
@@ -993,22 +1040,34 @@ def run_mt5_trade(
         short_signal,
     )
     if signal_debug:
-        logger.info(
-            "MT5 signal-debug: entry_state={} trend={} bull_stack={} bear_stack={} breakout_up={} breakout_down={} retest_up={} retest_down={} confirm_up={} confirm_down={} close={} channel_top={} channel_bottom={}",
-            latest.get("entry_state"),
-            latest.get("trend"),
-            bool(latest.get("bull_stack", False)),
-            bool(latest.get("bear_stack", False)),
-            bool(latest.get("breakout_up", False)),
-            bool(latest.get("breakout_down", False)),
-            bool(latest.get("retest_up", False)),
-            bool(latest.get("retest_down", False)),
-            bool(latest.get("confirm_up", False)),
-            bool(latest.get("confirm_down", False)),
-            latest["close"],
-            latest.get("channel_top"),
-            latest.get("channel_bottom"),
-        )
+        if signal_model == "legacy":
+            logger.info(
+                "MT5 signal-debug legacy: entry_state={} trend={} bull_stack={} bear_stack={} breakout_up={} breakout_down={} retest_up={} retest_down={} confirm_up={} confirm_down={} close={} channel_top={} channel_bottom={}",
+                latest.get("entry_state"),
+                latest.get("trend"),
+                bool(latest.get("bull_stack", False)),
+                bool(latest.get("bear_stack", False)),
+                bool(latest.get("breakout_up", False)),
+                bool(latest.get("breakout_down", False)),
+                bool(latest.get("retest_up", False)),
+                bool(latest.get("retest_down", False)),
+                bool(latest.get("confirm_up", False)),
+                bool(latest.get("confirm_down", False)),
+                latest["close"],
+                latest.get("channel_top"),
+                latest.get("channel_bottom"),
+            )
+        else:
+            logger.info(
+                "MT5 signal-debug ema200_retest: channel_state={} armed_retest={} bars_since_arm={} retest_touched={} close={} channel_top={} channel_bottom={}",
+                latest.get("channel_state"),
+                latest.get("armed_retest"),
+                latest.get("bars_since_arm"),
+                bool(latest.get("retest_touched", False)),
+                latest["close"],
+                latest.get("channel_top"),
+                latest.get("channel_bottom"),
+            )
 
     current_equity = connector.get_account_equity()
     risk_state = _load_risk_state(state_store, current_equity)

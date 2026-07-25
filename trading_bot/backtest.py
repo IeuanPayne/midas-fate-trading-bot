@@ -170,6 +170,112 @@ def prepare_ema_channel_signals(
     return df
 
 
+def prepare_ema200_channel_signals(
+    df: pd.DataFrame,
+    ema_len: int = 200,
+    include_state: bool = False,
+    retest_expiry_bars: int = 0,
+    entry_on_touch: bool = False,
+) -> pd.DataFrame:
+    """Prepare spec-v2 signals using EMA(high, 200)/EMA(low, 200) channel state.
+
+    State model:
+    - Detect regime flips when close exits channel above/below.
+    - Arm only the first retest after a flip.
+    - Trigger on retest touch or close-confirm (configurable).
+    - Optionally expire armed retests after N bars.
+    """
+    if ema_len <= 0:
+        raise ValueError("ema_len must be > 0")
+    if retest_expiry_bars < 0:
+        raise ValueError("retest_expiry_bars must be >= 0")
+
+    df = df.copy().reset_index(drop=True)
+    df["ema200_high"] = df["high"].ewm(span=ema_len, adjust=False).mean()
+    df["ema200_low"] = df["low"].ewm(span=ema_len, adjust=False).mean()
+
+    long_signal = [False] * len(df)
+    short_signal = [False] * len(df)
+
+    if include_state:
+        channel_state_col = ["IN_CHANNEL"] * len(df)
+        armed_retest_col = ["NONE"] * len(df)
+        bars_since_arm_col = [0] * len(df)
+        retest_touched_col = [False] * len(df)
+
+    last_outer_state = "IN_CHANNEL"
+    armed_retest = "NONE"
+    bars_since_arm = 0
+
+    for idx in range(len(df)):
+        close1 = float(df.loc[idx, "close"])
+        high1 = float(df.loc[idx, "high"])
+        low1 = float(df.loc[idx, "low"])
+        ch_top = max(float(df.loc[idx, "ema200_high"]), float(df.loc[idx, "ema200_low"]))
+        ch_bot = min(float(df.loc[idx, "ema200_high"]), float(df.loc[idx, "ema200_low"]))
+
+        if close1 > ch_top:
+            channel_state = "ABOVE"
+        elif close1 < ch_bot:
+            channel_state = "BELOW"
+        else:
+            channel_state = "IN_CHANNEL"
+
+        # Arm first retest only when the outside-channel regime flips.
+        # This supports flips that pass through IN_CHANNEL before breakout continuation.
+        if channel_state in ("ABOVE", "BELOW") and channel_state != last_outer_state:
+            if last_outer_state == "BELOW" and channel_state == "ABOVE":
+                armed_retest = "BULL"
+                bars_since_arm = 0
+            elif last_outer_state == "ABOVE" and channel_state == "BELOW":
+                armed_retest = "BEAR"
+                bars_since_arm = 0
+            last_outer_state = channel_state
+
+        retest_touched = False
+        if armed_retest == "BULL":
+            retest_touched = low1 <= ch_top
+            retest_confirmed = retest_touched if entry_on_touch else (retest_touched and close1 >= ch_top)
+            if retest_confirmed:
+                long_signal[idx] = True
+                armed_retest = "NONE"
+                bars_since_arm = 0
+            else:
+                bars_since_arm += 1
+        elif armed_retest == "BEAR":
+            retest_touched = high1 >= ch_bot
+            retest_confirmed = retest_touched if entry_on_touch else (retest_touched and close1 <= ch_bot)
+            if retest_confirmed:
+                short_signal[idx] = True
+                armed_retest = "NONE"
+                bars_since_arm = 0
+            else:
+                bars_since_arm += 1
+
+        if retest_expiry_bars > 0 and armed_retest != "NONE" and bars_since_arm > retest_expiry_bars:
+            armed_retest = "NONE"
+            bars_since_arm = 0
+
+        if include_state:
+            channel_state_col[idx] = channel_state
+            armed_retest_col[idx] = armed_retest
+            bars_since_arm_col[idx] = bars_since_arm
+            retest_touched_col[idx] = retest_touched
+
+    df["long_signal"] = long_signal
+    df["short_signal"] = short_signal
+
+    if include_state:
+        df["channel_state"] = channel_state_col
+        df["armed_retest"] = armed_retest_col
+        df["bars_since_arm"] = bars_since_arm_col
+        df["retest_touched"] = retest_touched_col
+        df["channel_top"] = df[["ema200_high", "ema200_low"]].max(axis=1)
+        df["channel_bottom"] = df[["ema200_high", "ema200_low"]].min(axis=1)
+
+    return df
+
+
 def ema_channel_backtest(
     df: pd.DataFrame,
     ema_fast: int = 8,
@@ -188,20 +294,33 @@ def ema_channel_backtest(
     stop_pips: float = 0.7,
     initial_capital: float = 10000.0,
     pct_per_trade: float = 0.01,
+    signal_model: str = "legacy",
+    retest_expiry_bars: int = 0,
+    entry_on_touch: bool = False,
 ) -> dict[str, Any]:
     if stop_pips <= 0:
         raise ValueError("stop_pips must be > 0 and represents an absolute price distance (e.g. 0.7)")
     if modeled_spread_pips < 0:
         raise ValueError("modeled_spread_pips must be >= 0")
 
-    df = prepare_ema_channel_signals(
-        df,
-        ema_fast=ema_fast,
-        ema_mid=ema_mid,
-        ema_slow=ema_slow,
-        ema_slower=ema_slower,
-        ema_slowest=ema_slowest,
-    )
+    if signal_model == "legacy":
+        df = prepare_ema_channel_signals(
+            df,
+            ema_fast=ema_fast,
+            ema_mid=ema_mid,
+            ema_slow=ema_slow,
+            ema_slower=ema_slower,
+            ema_slowest=ema_slowest,
+        )
+    elif signal_model == "ema200_retest":
+        df = prepare_ema200_channel_signals(
+            df,
+            ema_len=200,
+            retest_expiry_bars=retest_expiry_bars,
+            entry_on_touch=entry_on_touch,
+        )
+    else:
+        raise ValueError("signal_model must be one of: legacy, ema200_retest")
 
     cash = initial_capital
     position = 0.0

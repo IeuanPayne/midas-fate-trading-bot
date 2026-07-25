@@ -91,6 +91,9 @@ MT5_BASE_MAGIC = _as_int(os.getenv("MT5_BASE_MAGIC"), default=20260629)
 MT5_ALLOW_MULTIPLE_POSITIONS = _as_bool(os.getenv("MT5_ALLOW_MULTIPLE_POSITIONS", "False"), default=False)
 MT5_LOT_PER_500_BALANCE = _as_float(os.getenv("MT5_LOT_PER_500_BALANCE"), default=0.0)
 MT5_SIGNAL_DEBUG = _as_bool(os.getenv("MT5_SIGNAL_DEBUG", "False"), default=False)
+MT5_SIGNAL_MODEL = os.getenv("MT5_SIGNAL_MODEL", "legacy").strip().lower()
+MT5_RETEST_EXPIRY_BARS = _as_int(os.getenv("MT5_RETEST_EXPIRY_BARS"), default=0)
+MT5_ENTRY_ON_TOUCH = _as_bool(os.getenv("MT5_ENTRY_ON_TOUCH", "False"), default=False)
 TV_WEBHOOK_HOST = os.getenv("TV_WEBHOOK_HOST", "0.0.0.0")
 TV_WEBHOOK_PORT = _as_int(os.getenv("TV_WEBHOOK_PORT"), default=8080)
 TV_WEBHOOK_PATH = os.getenv("TV_WEBHOOK_PATH", "/tradingview/webhook")
@@ -98,6 +101,7 @@ TV_WEBHOOK_SECRET = os.getenv("TV_WEBHOOK_SECRET")
 TV_ALLOWED_SYMBOLS = _as_csv_list(os.getenv("TV_ALLOWED_SYMBOLS"))
 TV_ALLOWED_TIMEFRAMES = _as_csv_list(os.getenv("TV_ALLOWED_TIMEFRAMES"))
 TV_ALLOWED_SOURCE_IPS = _as_csv_list(os.getenv("TV_ALLOWED_SOURCE_IPS"))
+TV_POSITION_POLICY = os.getenv("TV_POSITION_POLICY", "single_global").strip().lower()
 
 # Alerting settings
 ALERTS_ENABLED = _as_bool(os.getenv("ALERTS_ENABLED", "False"), default=False)
@@ -178,6 +182,12 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
         raise ValueError("MT5_BREAK_EVEN_TRIGGER_PIPS must be > 0")
     if MT5_SLIPPAGE < 0:
         raise ValueError("MT5_SLIPPAGE must be >= 0")
+    if MT5_SIGNAL_MODEL not in ("legacy", "ema200_retest"):
+        raise ValueError("MT5_SIGNAL_MODEL must be one of: legacy, ema200_retest")
+    if MT5_RETEST_EXPIRY_BARS < 0:
+        raise ValueError("MT5_RETEST_EXPIRY_BARS must be >= 0")
+    if TV_POSITION_POLICY not in ("single_global", "single_timeframe", "allow_multiple"):
+        raise ValueError("TV_POSITION_POLICY must be one of: single_global, single_timeframe, allow_multiple")
     if TV_WEBHOOK_PORT <= 0 or TV_WEBHOOK_PORT > 65535:
         raise ValueError("TV_WEBHOOK_PORT must be in 1..65535")
 

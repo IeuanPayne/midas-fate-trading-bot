@@ -254,3 +254,73 @@ def test_bot_main_tv_webhook_passes_lot_per_500_balance(monkeypatch):
 
     settings = captured["settings"]
     assert getattr(settings, "lot_per_500_balance") == 0.01
+
+
+def test_bot_main_mt5_passes_signal_model_flags(monkeypatch):
+    args = [
+        "trading_bot.bot",
+        "--mode",
+        "mt5",
+        "--signal-model",
+        "ema200_retest",
+        "--retest-expiry-bars",
+        "3",
+        "--entry-on-touch",
+    ]
+    monkeypatch.setattr("sys.argv", args)
+
+    monkeypatch.setattr("trading_bot.bot.MT5_LOGIN", "123456")
+    monkeypatch.setattr("trading_bot.bot.MT5_PASSWORD", "pass")
+    monkeypatch.setattr("trading_bot.bot.MT5_SERVER", "server")
+    monkeypatch.setattr("trading_bot.bot.MT5_SYMBOL", "BTCUSD")
+    monkeypatch.setattr("trading_bot.bot.validate_runtime_args", lambda mode, order_pct, stop_pips: None)
+
+    called = {}
+
+    class FakeConnector:
+        def connect(self):
+            return None
+
+        def shutdown(self):
+            return None
+
+    monkeypatch.setattr("trading_bot.bot.MT5Connector", lambda **kwargs: FakeConnector())
+
+    def fake_run_mt5_trade(**kwargs):
+        called.update(kwargs)
+
+    monkeypatch.setattr("trading_bot.bot.run_mt5_trade", fake_run_mt5_trade)
+    main()
+
+    assert called["signal_model"] == "ema200_retest"
+    assert called["retest_expiry_bars"] == 3
+    assert called["entry_on_touch"] is True
+
+
+def test_bot_main_tv_webhook_passes_position_policy(monkeypatch):
+    args = [
+        "trading_bot.bot",
+        "--mode",
+        "tv-webhook",
+        "--tv-secret",
+        "test-secret",
+        "--tv-position-policy",
+        "single_timeframe",
+    ]
+    monkeypatch.setattr("sys.argv", args)
+
+    monkeypatch.setattr("trading_bot.bot.MT5_LOGIN", "123456")
+    monkeypatch.setattr("trading_bot.bot.MT5_PASSWORD", "pass")
+    monkeypatch.setattr("trading_bot.bot.MT5_SERVER", "server")
+    monkeypatch.setattr("trading_bot.bot.validate_runtime_args", lambda mode, order_pct, stop_pips: None)
+
+    captured: dict[str, object] = {}
+
+    def fake_start_server(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr("trading_bot.bot.start_tradingview_webhook_server", fake_start_server)
+    main()
+
+    settings = captured["settings"]
+    assert getattr(settings, "position_policy") == "single_timeframe"

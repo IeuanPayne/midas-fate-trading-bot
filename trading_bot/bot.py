@@ -24,12 +24,15 @@ from .config import (
     MT5_BREAK_EVEN_OFFSET_PIPS,
     MT5_BREAK_EVEN_TRIGGER_PIPS,
     MT5_DYNAMIC_SLTP,
+    MT5_ENTRY_ON_TOUCH,
     MT5_LOGIN,
     MT5_LOT_PER_500_BALANCE,
     MT5_PASSWORD,
+    MT5_RETEST_EXPIRY_BARS,
     MT5_RISK_PCT,
     MT5_SERVER,
     MT5_SIGNAL_DEBUG,
+    MT5_SIGNAL_MODEL,
     MT5_SL_ATR_MULT,
     MT5_SL_PIPS,
     MT5_SLIPPAGE,
@@ -57,6 +60,7 @@ from .config import (
     TV_ALLOWED_SOURCE_IPS,
     TV_ALLOWED_SYMBOLS,
     TV_ALLOWED_TIMEFRAMES,
+    TV_POSITION_POLICY,
     TV_WEBHOOK_HOST,
     TV_WEBHOOK_PATH,
     TV_WEBHOOK_PORT,
@@ -132,6 +136,7 @@ def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTr
         args.auto_magic,
         settings.magic,
     )
+    logger.info("TVWebhook position policy: {}", settings.position_policy)
     logger.info(
         "TVWebhook position mode: single_position={} allow_multiple_positions={}",
         not args.allow_multiple_positions,
@@ -268,6 +273,9 @@ def main():
         default=MT5_ALLOW_MULTIPLE_POSITIONS,
     )
     parser.add_argument("--signal-debug", action=argparse.BooleanOptionalAction, default=MT5_SIGNAL_DEBUG)
+    parser.add_argument("--signal-model", choices=["legacy", "ema200_retest"], default=MT5_SIGNAL_MODEL)
+    parser.add_argument("--retest-expiry-bars", type=int, default=MT5_RETEST_EXPIRY_BARS)
+    parser.add_argument("--entry-on-touch", action=argparse.BooleanOptionalAction, default=MT5_ENTRY_ON_TOUCH)
     parser.add_argument("--lot-per-500-balance", type=float, default=MT5_LOT_PER_500_BALANCE)
     parser.add_argument("--stop-pips", type=float, default=0.7)
     parser.add_argument("--disable-oco", action="store_true")
@@ -278,6 +286,11 @@ def main():
     parser.add_argument("--tv-secret", default=TV_WEBHOOK_SECRET)
     parser.add_argument("--tv-allowed-timeframes", default=",".join(TV_ALLOWED_TIMEFRAMES))
     parser.add_argument("--tv-allowed-source-ips", default=",".join(TV_ALLOWED_SOURCE_IPS))
+    parser.add_argument(
+        "--tv-position-policy",
+        choices=["single_global", "single_timeframe", "allow_multiple"],
+        default=TV_POSITION_POLICY,
+    )
     parser.add_argument("--tv-staged-exit", action=argparse.BooleanOptionalAction, default=MT5_STAGED_EXIT_ENABLED)
     parser.add_argument("--tv-staged-be-trigger-pips", type=float, default=MT5_STAGED_BE_TRIGGER_PIPS)
     parser.add_argument("--tv-staged-be-offset-pips", type=float, default=MT5_STAGED_BE_OFFSET_PIPS)
@@ -372,6 +385,9 @@ def main():
                 allow_multiple_positions=args.allow_multiple_positions,
                 lot_per_500_balance=args.lot_per_500_balance,
                 signal_debug=args.signal_debug,
+                signal_model=args.signal_model,
+                retest_expiry_bars=args.retest_expiry_bars,
+                entry_on_touch=args.entry_on_touch,
                 state_file=args.state_file,
             )
         finally:
@@ -422,6 +438,7 @@ def main():
             management_limit=args.limit,
             allow_multiple_positions=args.allow_multiple_positions,
             lot_per_500_balance=args.lot_per_500_balance,
+            position_policy=args.tv_position_policy,
         )
 
         _log_tv_webhook_startup_config(args, settings)

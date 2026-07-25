@@ -82,6 +82,7 @@ def _settings(state_file: str) -> WebhookTradeSettings:
         tp_pips=70.0,
         stop_pips=0.7,
         magic=20260644,
+        position_policy="single_global",
     )
 
 
@@ -278,6 +279,57 @@ def test_process_tradingview_signal_uses_lot_per_500_balance_when_configured(tmp
     assert len(connector.orders) == 1
     # Balance is 10_000 in fake connector, so expected lots = 0.01 * (10000 / 500) = 0.2
     assert connector.orders[0]["volume"] == 0.2
+
+
+def test_process_tradingview_signal_uses_timeframe_position_policy_key(tmp_path):
+    connector = _FakeConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.position_policy = "single_timeframe"
+
+    signal = {
+        "signal_id": "tf-policy-001",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "5m",
+        "side": "BUY",
+        "timestamp": "2026-07-16T10:46:00Z",
+    }
+
+    result = process_tradingview_signal(connector, signal, settings)
+
+    assert result["status"] == "filled"
+    store = TradingStateStore(str(tmp_path / "tv_state.db"))
+    position = store.get_position("XAUUSD:5m")
+    assert position is not None
+    assert position["position_key"] == "XAUUSD:5m"
+
+
+def test_process_tradingview_signal_timeframe_policy_checks_magic_not_global(tmp_path):
+    class _PolicyConnector(_FakeConnector):
+        def get_net_position(self, symbol: str, magic: int | None = None):
+            self.net_position_magic_calls.append(magic)
+            # Simulate an open position on a different timeframe/magic only.
+            if magic == 20260634:
+                return None
+            return _FakePosition(side="BUY")
+
+    connector = _PolicyConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.position_policy = "single_timeframe"
+
+    signal = {
+        "signal_id": "tf-policy-002",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "5m",
+        "side": "SELL",
+        "timestamp": "2026-07-16T10:47:00Z",
+    }
+
+    result = process_tradingview_signal(connector, signal, settings)
+
+    assert result["status"] == "filled"
+    assert connector.net_position_magic_calls == [20260634]
 
 
 def test_is_sdk_web_language_probe_matches_expected_path():

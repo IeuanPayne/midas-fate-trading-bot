@@ -60,6 +60,7 @@ class WebhookTradeSettings:
     management_limit: int = 500
     management_poll_seconds: float = 5.0
     allow_multiple_positions: bool = False
+    position_policy: str = "single_global"
 
 
 def _effective_magic_for_interval(interval: str, settings: WebhookTradeSettings) -> int:
@@ -77,6 +78,18 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _build_position_key(symbol: str, timeframe: str, position_policy: str) -> str:
+    if position_policy == "single_timeframe":
+        return f"{symbol}:{timeframe}"
+    return symbol
+
+
+def _effective_position_policy(settings: WebhookTradeSettings) -> str:
+    if settings.allow_multiple_positions:
+        return "allow_multiple"
+    return str(settings.position_policy or "single_global").lower()
 
 
 def _normalize_side(raw: Any) -> str:
@@ -192,13 +205,19 @@ def process_tradingview_signal(
     timeframe = str(signal.get("timeframe") or settings.management_interval).lower()
     signal_magic = _effective_magic_for_interval(timeframe, settings)
     signal_key = f"tv:{signal['signal_id']}"
+    position_policy = _effective_position_policy(settings)
+    state_position_key = _build_position_key(symbol, timeframe, position_policy)
 
     if state_store.is_signal_processed(symbol, signal_key):
         return {"status": "duplicate", "signal_id": signal["signal_id"]}
 
-    # By default we enforce one active position per symbol in webhook mode.
-    position = connector.get_net_position(symbol, magic=None)
-    if position is not None and not settings.allow_multiple_positions:
+    position = None
+    if position_policy == "single_global":
+        position = connector.get_net_position(symbol, magic=None)
+    elif position_policy == "single_timeframe":
+        position = connector.get_net_position(symbol, magic=signal_magic)
+
+    if position is not None and position_policy != "allow_multiple":
         state_store.mark_signal_processed(symbol, signal_key, {"action": "skipped", "reason": "position_open"})
         return {"status": "skipped", "reason": "position_open", "signal_id": signal["signal_id"]}
 
@@ -247,6 +266,8 @@ def process_tradingview_signal(
         tp = entry_price - tp_distance
 
     position_state = {
+        "symbol": symbol,
+        "position_key": state_position_key,
         "side": side,
         "qty": volume,
         "entry_price": entry_price,
@@ -273,6 +294,8 @@ def process_tradingview_signal(
         )
         position_state.update(
             {
+                "symbol": symbol,
+                "position_key": state_position_key,
                 "timeframe": timeframe,
                 "magic": signal_magic,
                 "updated_at": signal["timestamp"],
@@ -292,7 +315,7 @@ def process_tradingview_signal(
         comment=f"tv-{signal['strategy_id']}-{timeframe}",
     )
 
-    state_store.set_position(symbol, position_state)
+    state_store.set_position(state_position_key, position_state)
     state_store.mark_signal_processed(symbol, signal_key, {"action": side.lower(), "qty": volume})
 
     logger.info(
@@ -327,11 +350,12 @@ def _run_position_management_pass(
     settings: WebhookTradeSettings,
 ) -> int:
     state_store = TradingStateStore(settings.state_file)
-    positions = (state_store.load().get("positions") or {}).keys()
+    positions = (state_store.load().get("positions") or {}).items()
     managed_count = 0
 
-    for symbol in positions:
-        tracked = state_store.get_position(symbol) or {}
+    for position_key, tracked_state in positions:
+        tracked = tracked_state or {}
+        symbol = str(tracked.get("symbol") or str(position_key).split(":", 1)[0]).upper()
         tracked_timeframe = str(tracked.get("timeframe") or settings.management_interval).lower()
         tracked_magic = int(tracked.get("magic") or _effective_magic_for_interval(tracked_timeframe, settings))
 
@@ -358,6 +382,7 @@ def _run_position_management_pass(
                 staged_trail_pips=settings.staged_trail_pips,
                 staged_tp4_open=settings.staged_tp4_open,
                 magic=tracked_magic,
+                state_position_key=str(position_key),
                 state_file=settings.state_file,
             )
             managed_count += 1

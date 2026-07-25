@@ -10,9 +10,11 @@ ema2Len = input.int(13, "EMA 2 Length")
 ema3Len = input.int(21, "EMA 3 Length")
 ema4Len = input.int(34, "EMA 4 Length")
 ema5Len = input.int(55, "EMA 5 Length")
-signalMode = input.string("EMA Touch", "Signal Mode", options=["EMA Touch", "Continuation", "Channel Retest"])
+signalMode = input.string("EMA Touch", "Signal Mode", options=["EMA Touch", "Continuation", "Channel Retest", "200 Channel Retest (Spec v2)"])
 touchEmaSource = input.string("Anchor Close", "Touch EMA", options=["EMA1", "EMA2", "EMA3", "EMA4", "EMA5", "Anchor High", "Anchor Close"])
 anchorEmaLen = input.int(200, "Anchor EMA Length", minval=1)
+specRetestExpiryBars = input.int(0, "Spec Retest Expiry Bars (0 = off)", minval=0)
+specEntryOnTouch = input.bool(false, "Spec Entry On Touch")
 showAnchorBand = input.bool(true, "Show Anchor EMA Band")
 showBaseEmaChannel = input.bool(false, "Show Base EMA Channel")
 anchorColorMode = input.string("Price Relative", "Anchor Color Mode", options=["Fixed", "Slope", "Price Relative"])
@@ -68,6 +70,9 @@ var string trend = "NONE"
 var string entryState = "IDLE"
 var string channelRetestBias = "NONE"
 var bool channelRetestArmed = false
+var string specLastOuterState = "IN_CHANNEL"
+var string specArmedRetest = "NONE"
+var int specBarsSinceArm = 0
 
 longSignal = false
 shortSignal = false
@@ -121,7 +126,7 @@ if barstate.isconfirmed
 
             trend := "NONE"
             entryState := "IDLE"
-    else
+    else if signalMode == "Channel Retest"
         channelBias = bullStack ? "BULL" : bearStack ? "BEAR" : "NONE"
         if channelBias != "NONE" and channelBias != channelRetestBias
             channelRetestBias := channelBias
@@ -137,6 +142,42 @@ if barstate.isconfirmed
             else if channelRetestBias == "BEAR" and touchedBearRetest
                 shortSignal := true
                 channelRetestArmed := false
+    else
+        specTop = math.max(anchorHigh, anchorClose)
+        specBot = math.min(anchorHigh, anchorClose)
+        specState = close > specTop ? "ABOVE" : close < specBot ? "BELOW" : "IN_CHANNEL"
+
+        if specState != "IN_CHANNEL" and specState != specLastOuterState
+            if specLastOuterState == "BELOW" and specState == "ABOVE"
+                specArmedRetest := "BULL"
+                specBarsSinceArm := 0
+            else if specLastOuterState == "ABOVE" and specState == "BELOW"
+                specArmedRetest := "BEAR"
+                specBarsSinceArm := 0
+            specLastOuterState := specState
+
+        if specArmedRetest == "BULL"
+            touched = low <= specTop
+            confirmed = specEntryOnTouch ? touched : touched and close >= specTop
+            if confirmed
+                longSignal := true
+                specArmedRetest := "NONE"
+                specBarsSinceArm := 0
+            else
+                specBarsSinceArm += 1
+        else if specArmedRetest == "BEAR"
+            touched = high >= specBot
+            confirmed = specEntryOnTouch ? touched : touched and close <= specBot
+            if confirmed
+                shortSignal := true
+                specArmedRetest := "NONE"
+                specBarsSinceArm := 0
+            else
+                specBarsSinceArm += 1
+
+        if specRetestExpiryBars > 0 and specArmedRetest != "NONE" and specBarsSinceArm > specRetestExpiryBars
+            specArmedRetest := "NONE"
+            specBarsSinceArm := 0
 
 // Plots
 p1 = plot(showBaseEmaChannel ? ema1 : na, color=lineColor, title="EMA1")
