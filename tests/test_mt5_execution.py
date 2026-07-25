@@ -353,6 +353,43 @@ def test_mt5_trade_trailing_stop_respects_min_step(monkeypatch, tmp_path):
     assert len(connector.sltp_updates) == 0
 
 
+def test_mt5_trade_break_even_moves_sl_to_entry(monkeypatch, tmp_path):
+    connector = FakeMT5Connector()
+    connector.position = _FakePosition(ticket=42, side="BUY", volume=0.01, price_open=100.0, sl=95.0, tp=110.0)
+
+    def fake_signals(df, ema_fast, ema_mid, ema_slow, ema_slower, ema_slowest, include_state=False):
+        signals = df.copy()
+        signals["long_signal"] = [False] * len(df)
+        signals["short_signal"] = [False] * len(df)
+        return signals
+
+    monkeypatch.setattr("trading_bot.mt5_execution.prepare_ema_channel_signals", fake_signals)
+    monkeypatch.setattr(connector, "get_symbol_price", lambda symbol, side="BUY": 103.2 if side == "SELL" else 103.3)
+
+    state_file = str(tmp_path / "mt5_state.db")
+    store = TradingStateStore(state_file)
+    store.set_position("BTCUSD", {"side": "BUY", "qty": 0.01, "entry_price": 100.0, "sl": 95.0, "tp": 110.0})
+
+    run_mt5_trade(
+        connector=connector,
+        symbol="BTCUSD",
+        limit=20,
+        state_file=state_file,
+        pip_size=0.10,
+        break_even_enabled=True,
+        break_even_trigger_pips=30.0,
+        break_even_offset_pips=0.0,
+        trailing_stop=False,
+        staged_exit_enabled=False,
+    )
+
+    assert len(connector.sltp_updates) == 1
+    assert connector.sltp_updates[0]["sl"] == 100.0
+    updated = store.get_position("BTCUSD")
+    assert updated is not None
+    assert updated["sl"] == 100.0
+
+
 def test_mt5_trade_staged_exit_takes_tp1_and_moves_stop(monkeypatch, tmp_path):
     connector = FakeMT5Connector()
     connector.position = _FakePosition(ticket=42, side="BUY", volume=0.04, price_open=100.0, sl=70.0, tp=400.0)

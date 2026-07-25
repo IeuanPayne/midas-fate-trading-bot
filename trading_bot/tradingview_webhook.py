@@ -53,6 +53,9 @@ class WebhookTradeSettings:
     trail_atr_period: int = 14
     trail_atr_mult: float = 1.0
     trail_min_step_atr: float = 0.2
+    break_even_enabled: bool = False
+    break_even_trigger_pips: float = 30.0
+    break_even_offset_pips: float = 0.0
     management_interval: str = "15m"
     management_limit: int = 500
     management_poll_seconds: float = 5.0
@@ -346,6 +349,9 @@ def _run_position_management_pass(
                 trail_atr_period=settings.trail_atr_period,
                 trail_atr_mult=settings.trail_atr_mult,
                 trail_min_step_atr=settings.trail_min_step_atr,
+                break_even_enabled=settings.break_even_enabled,
+                break_even_trigger_pips=settings.break_even_trigger_pips,
+                break_even_offset_pips=settings.break_even_offset_pips,
                 staged_exit_enabled=settings.staged_exit_enabled,
                 staged_be_trigger_pips=settings.staged_be_trigger_pips,
                 staged_be_offset_pips=settings.staged_be_offset_pips,

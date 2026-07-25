@@ -77,6 +77,9 @@ MT5_TRAIL_ACTIVATE_R = _as_float(os.getenv("MT5_TRAIL_ACTIVATE_R"), default=1.0)
 MT5_TRAIL_ATR_PERIOD = _as_int(os.getenv("MT5_TRAIL_ATR_PERIOD"), default=14)
 MT5_TRAIL_ATR_MULT = _as_float(os.getenv("MT5_TRAIL_ATR_MULT"), default=1.0)
 MT5_TRAIL_MIN_STEP_ATR = _as_float(os.getenv("MT5_TRAIL_MIN_STEP_ATR"), default=0.2)
+MT5_BREAK_EVEN_ENABLED = _as_bool(os.getenv("MT5_BREAK_EVEN_ENABLED", "False"), default=False)
+MT5_BREAK_EVEN_TRIGGER_PIPS = _as_float(os.getenv("MT5_BREAK_EVEN_TRIGGER_PIPS"), default=30.0)
+MT5_BREAK_EVEN_OFFSET_PIPS = _as_float(os.getenv("MT5_BREAK_EVEN_OFFSET_PIPS"), default=0.0)
 MT5_STAGED_EXIT_ENABLED = _as_bool(os.getenv("MT5_STAGED_EXIT_ENABLED", "False"), default=False)
 MT5_STAGED_BE_TRIGGER_PIPS = _as_float(os.getenv("MT5_STAGED_BE_TRIGGER_PIPS"), default=30.0)
 MT5_STAGED_BE_OFFSET_PIPS = _as_float(os.getenv("MT5_STAGED_BE_OFFSET_PIPS"), default=5.0)
@@ -171,6 +174,8 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
         raise ValueError("MT5_TRAIL_ATR_MULT must be > 0")
     if MT5_TRAIL_MIN_STEP_ATR < 0:
         raise ValueError("MT5_TRAIL_MIN_STEP_ATR must be >= 0")
+    if MT5_BREAK_EVEN_TRIGGER_PIPS <= 0:
+        raise ValueError("MT5_BREAK_EVEN_TRIGGER_PIPS must be > 0")
     if MT5_SLIPPAGE < 0:
         raise ValueError("MT5_SLIPPAGE must be >= 0")
     if TV_WEBHOOK_PORT <= 0 or TV_WEBHOOK_PORT > 65535:

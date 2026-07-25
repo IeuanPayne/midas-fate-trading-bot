@@ -18,6 +18,9 @@ from .config import (
     MODELED_SPREAD_PIPS,
     MT5_ALLOW_MULTIPLE_POSITIONS,
     MT5_ATR_PERIOD,
+    MT5_BREAK_EVEN_ENABLED,
+    MT5_BREAK_EVEN_OFFSET_PIPS,
+    MT5_BREAK_EVEN_TRIGGER_PIPS,
     MT5_AUTO_MAGIC,
     MT5_BASE_MAGIC,
     MT5_DYNAMIC_SLTP,
@@ -109,7 +112,7 @@ def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTr
         allowed_source_ips,
     )
     logger.info(
-        "TVWebhook trading config: interval_default={} limit={} max_spread_pips={} pip_size={} use_risk_pct={} risk_pct={} sl_pips={} tp_pips={} lot_per_500_balance={} staged_exit={} trailing_stop={} allow_multiple_positions={} base_magic={} auto_magic={} effective_magic_default={}",
+        "TVWebhook trading config: interval_default={} limit={} max_spread_pips={} pip_size={} use_risk_pct={} risk_pct={} sl_pips={} tp_pips={} lot_per_500_balance={} staged_exit={} break_even={} break_even_trigger_pips={} break_even_offset_pips={} trailing_stop={} allow_multiple_positions={} base_magic={} auto_magic={} effective_magic_default={}",
         args.interval,
         args.limit,
         args.max_spread_pips,
@@ -120,6 +123,9 @@ def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTr
         args.tp_pips,
         args.lot_per_500_balance,
         args.tv_staged_exit,
+        args.break_even,
+        args.break_even_trigger_pips,
+        args.break_even_offset_pips,
         args.trailing_stop,
         args.allow_multiple_positions,
         args.base_magic,
@@ -245,6 +251,9 @@ def main():
     parser.add_argument("--trail-atr-period", type=int, default=MT5_TRAIL_ATR_PERIOD)
     parser.add_argument("--trail-atr-mult", type=float, default=MT5_TRAIL_ATR_MULT)
     parser.add_argument("--trail-min-step-atr", type=float, default=MT5_TRAIL_MIN_STEP_ATR)
+    parser.add_argument("--break-even", action=argparse.BooleanOptionalAction, default=MT5_BREAK_EVEN_ENABLED)
+    parser.add_argument("--break-even-trigger-pips", type=float, default=MT5_BREAK_EVEN_TRIGGER_PIPS)
+    parser.add_argument("--break-even-offset-pips", type=float, default=MT5_BREAK_EVEN_OFFSET_PIPS)
     parser.add_argument("--staged-exit", action=argparse.BooleanOptionalAction, default=MT5_STAGED_EXIT_ENABLED)
     parser.add_argument("--staged-be-trigger-pips", type=float, default=MT5_STAGED_BE_TRIGGER_PIPS)
     parser.add_argument("--staged-be-offset-pips", type=float, default=MT5_STAGED_BE_OFFSET_PIPS)
@@ -350,6 +359,9 @@ def main():
                 trail_atr_period=args.trail_atr_period,
                 trail_atr_mult=args.trail_atr_mult,
                 trail_min_step_atr=args.trail_min_step_atr,
+                break_even_enabled=args.break_even,
+                break_even_trigger_pips=args.break_even_trigger_pips,
+                break_even_offset_pips=args.break_even_offset_pips,
                 staged_exit_enabled=args.staged_exit,
                 staged_be_trigger_pips=args.staged_be_trigger_pips,
                 staged_be_offset_pips=args.staged_be_offset_pips,
@@ -403,6 +415,9 @@ def main():
             trail_atr_period=args.trail_atr_period,
             trail_atr_mult=args.trail_atr_mult,
             trail_min_step_atr=args.trail_min_step_atr,
+            break_even_enabled=args.break_even,
+            break_even_trigger_pips=args.break_even_trigger_pips,
+            break_even_offset_pips=args.break_even_offset_pips,
             management_interval=args.interval,
             management_limit=args.limit,
             allow_multiple_positions=args.allow_multiple_positions,

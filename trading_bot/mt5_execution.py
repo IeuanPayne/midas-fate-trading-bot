@@ -14,6 +14,9 @@ from .config import (
     MAX_TRADES_PER_DAY,
     MT5_ALLOW_MULTIPLE_POSITIONS,
     MT5_BASE_MAGIC,
+    MT5_BREAK_EVEN_ENABLED,
+    MT5_BREAK_EVEN_OFFSET_PIPS,
+    MT5_BREAK_EVEN_TRIGGER_PIPS,
     MT5_LOT_PER_500_BALANCE,
     MT5_STAGED_BE_OFFSET_PIPS,
     MT5_STAGED_BE_TRIGGER_PIPS,
@@ -615,6 +618,84 @@ def _maybe_apply_trailing_stop(
     )
 
 
+def _maybe_apply_break_even_stop(
+    connector: MT5Connector,
+    state_store: TradingStateStore,
+    symbol: str,
+    position,
+    tracked_position: dict | None,
+    pip_size: float,
+    break_even_enabled: bool,
+    break_even_trigger_pips: float,
+    break_even_offset_pips: float,
+    latest_close_time: str,
+) -> None:
+    if not break_even_enabled or break_even_trigger_pips <= 0 or pip_size <= 0:
+        return
+
+    tracked = tracked_position or {}
+    side = str(getattr(position, "side", tracked.get("side", ""))).upper()
+    entry_price = _safe_float(tracked.get("entry_price", getattr(position, "price_open", 0.0)))
+    current_sl = _safe_float(getattr(position, "sl", 0.0), default=_safe_float(tracked.get("sl", 0.0)))
+    current_tp = _safe_float(getattr(position, "tp", tracked.get("tp", 0.0)))
+
+    if side not in ("BUY", "SELL") or entry_price <= 0 or current_sl <= 0:
+        return
+
+    mark_price = connector.get_symbol_price(symbol, side="SELL" if side == "BUY" else "BUY")
+    if mark_price <= 0:
+        return
+
+    favorable_move = mark_price - entry_price if side == "BUY" else entry_price - mark_price
+    trigger_distance = break_even_trigger_pips * pip_size
+    if favorable_move < trigger_distance:
+        return
+
+    offset_distance = break_even_offset_pips * pip_size
+    desired_sl = entry_price + offset_distance if side == "BUY" else entry_price - offset_distance
+    if not _is_more_protective_stop(side, desired_sl, current_sl):
+        return
+    if not _is_valid_stop(side, desired_sl, mark_price):
+        return
+
+    constraints_fetcher = getattr(connector, "get_stop_distance_constraints", None)
+    constraints = constraints_fetcher(symbol) if callable(constraints_fetcher) else {"stops": 0.0, "freeze": 0.0}
+    min_stop_distance = max(_safe_float(constraints.get("stops", 0.0)), _safe_float(constraints.get("freeze", 0.0)))
+
+    normalizer = getattr(connector, "normalize_price", None)
+    normalized_sl = normalizer(symbol, desired_sl) if callable(normalizer) else desired_sl
+    normalized_tp = normalizer(symbol, current_tp) if callable(normalizer) and current_tp > 0 else current_tp
+
+    if not _is_broker_distance_valid(side, normalized_sl, mark_price, min_stop_distance):
+        logger.debug(
+            "MT5 break-even stop deferred by broker constraints: symbol={} side={} mark={} current_sl={} desired_sl={} min_stop_distance={}",
+            symbol,
+            side,
+            mark_price,
+            current_sl,
+            normalized_sl,
+            min_stop_distance,
+        )
+        return
+
+    response = connector.modify_position_sltp(symbol=symbol, position=position, sl=normalized_sl, tp=normalized_tp)
+    tracked["sl"] = normalized_sl
+    tracked["updated_at"] = latest_close_time
+    if tracked:
+        state_store.set_position(symbol, tracked)
+    logger.info(
+        "MT5 break-even stop updated: side={} entry={} mark={} old_sl={} new_sl={} trigger_pips={} offset_pips={} response={}",
+        side,
+        entry_price,
+        mark_price,
+        current_sl,
+        normalized_sl,
+        break_even_trigger_pips,
+        break_even_offset_pips,
+        response,
+    )
+
+
 def _manage_existing_mt5_position(
     connector: MT5Connector,
     state_store: TradingStateStore,
@@ -629,6 +710,9 @@ def _manage_existing_mt5_position(
     trail_atr_period: int,
     trail_atr_mult: float,
     trail_min_step_atr: float,
+    break_even_enabled: bool,
+    break_even_trigger_pips: float,
+    break_even_offset_pips: float,
     staged_exit_enabled: bool,
     staged_be_trigger_pips: float,
     staged_be_offset_pips: float,
@@ -706,6 +790,25 @@ def _manage_existing_mt5_position(
 
     if not staged_managed:
         try:
+            _maybe_apply_break_even_stop(
+                connector=connector,
+                state_store=state_store,
+                symbol=symbol,
+                position=position,
+                tracked_position=tracked_position,
+                pip_size=pip_size,
+                break_even_enabled=break_even_enabled,
+                break_even_trigger_pips=break_even_trigger_pips,
+                break_even_offset_pips=break_even_offset_pips,
+                latest_close_time=latest_close_time,
+            )
+        except Exception as exc:
+            if _is_mt5_invalid_stops_error(exc):
+                logger.debug("MT5 break-even stop update deferred for {} due to broker stop constraints: {}", symbol, exc)
+            else:
+                logger.warning("MT5 break-even stop update skipped for {}: {}", symbol, exc)
+
+        try:
             _maybe_apply_trailing_stop(
                 connector=connector,
                 state_store=state_store,
@@ -753,6 +856,9 @@ def manage_mt5_position_cycle(
     trail_atr_period: int = 14,
     trail_atr_mult: float = 1.0,
     trail_min_step_atr: float = 0.2,
+    break_even_enabled: bool = MT5_BREAK_EVEN_ENABLED,
+    break_even_trigger_pips: float = MT5_BREAK_EVEN_TRIGGER_PIPS,
+    break_even_offset_pips: float = MT5_BREAK_EVEN_OFFSET_PIPS,
     staged_exit_enabled: bool = MT5_STAGED_EXIT_ENABLED,
     staged_be_trigger_pips: float = MT5_STAGED_BE_TRIGGER_PIPS,
     staged_be_offset_pips: float = MT5_STAGED_BE_OFFSET_PIPS,
@@ -785,6 +891,9 @@ def manage_mt5_position_cycle(
         trail_atr_period=trail_atr_period,
         trail_atr_mult=trail_atr_mult,
         trail_min_step_atr=trail_min_step_atr,
+        break_even_enabled=break_even_enabled,
+        break_even_trigger_pips=break_even_trigger_pips,
+        break_even_offset_pips=break_even_offset_pips,
         staged_exit_enabled=staged_exit_enabled,
         staged_be_trigger_pips=staged_be_trigger_pips,
         staged_be_offset_pips=staged_be_offset_pips,
@@ -827,6 +936,9 @@ def run_mt5_trade(
     trail_atr_period: int = 14,
     trail_atr_mult: float = 1.0,
     trail_min_step_atr: float = 0.2,
+    break_even_enabled: bool = MT5_BREAK_EVEN_ENABLED,
+    break_even_trigger_pips: float = MT5_BREAK_EVEN_TRIGGER_PIPS,
+    break_even_offset_pips: float = MT5_BREAK_EVEN_OFFSET_PIPS,
     staged_exit_enabled: bool = MT5_STAGED_EXIT_ENABLED,
     staged_be_trigger_pips: float = MT5_STAGED_BE_TRIGGER_PIPS,
     staged_be_offset_pips: float = MT5_STAGED_BE_OFFSET_PIPS,
@@ -932,6 +1044,9 @@ def run_mt5_trade(
         trail_atr_period=trail_atr_period,
         trail_atr_mult=trail_atr_mult,
         trail_min_step_atr=trail_min_step_atr,
+        break_even_enabled=break_even_enabled,
+        break_even_trigger_pips=break_even_trigger_pips,
+        break_even_offset_pips=break_even_offset_pips,
         staged_exit_enabled=staged_exit_enabled,
         staged_be_trigger_pips=staged_be_trigger_pips,
         staged_be_offset_pips=staged_be_offset_pips,
