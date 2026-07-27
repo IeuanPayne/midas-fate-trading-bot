@@ -100,7 +100,7 @@ PYTHONPATH=$(pwd) .venv/bin/python3 -m trading_bot.bot --mode mt5 \
 For strict spec-v2 behavior in webhook mode (200 EMA high/low first-retest, independent per-timeframe state), set these values in `.env`:
 
 MT5_SIGNAL_MODEL=ema200_retest
-MT5_ENTRY_ON_TOUCH=False
+MT5_ENTRY_ON_TOUCH=True
 MT5_RETEST_EXPIRY_BARS=0
 TV_ALLOWED_TIMEFRAMES=5m,15m,30m
 TV_POSITION_POLICY=single_timeframe

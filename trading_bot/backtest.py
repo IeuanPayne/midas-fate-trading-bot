@@ -279,6 +279,18 @@ def prepare_ema200_channel_signals(
     return df
 
 
+def _hour_in_window(hour: int, start: int, end: int) -> bool:
+    if end > 24:
+        return hour >= start or hour < (end - 24)
+    return start <= hour < end
+
+
+def _session_day_id(ts: pd.Timestamp, session_name: str, start_hour: int, tz_offset: int) -> str:
+    server_ts = ts + pd.Timedelta(hours=tz_offset)
+    anchor_date = (server_ts - pd.Timedelta(days=1)).date() if server_ts.hour < start_hour else server_ts.date()
+    return f"{session_name}:{anchor_date.isoformat()}"
+
+
 def ema_channel_backtest(
     df: pd.DataFrame,
     ema_fast: int = 8,

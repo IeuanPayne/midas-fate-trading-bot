@@ -5,7 +5,11 @@ from datetime import datetime, timezone
 from loguru import logger
 
 from .alerts import send_alert
-from .backtest import in_session_window, prepare_ema200_channel_signals, prepare_ema_channel_signals
+from .backtest import (
+    in_session_window,
+    prepare_ema200_channel_signals,
+    prepare_ema_channel_signals,
+)
 from .config import (
     MAX_CONSECUTIVE_LOSSES,
     MAX_DAILY_LOSS_USDT,
@@ -1057,7 +1061,7 @@ def run_mt5_trade(
                 latest.get("channel_top"),
                 latest.get("channel_bottom"),
             )
-        else:
+        elif signal_model == "ema200_retest":
             logger.info(
                 "MT5 signal-debug ema200_retest: channel_state={} armed_retest={} bars_since_arm={} retest_touched={} close={} channel_top={} channel_bottom={}",
                 latest.get("channel_state"),
@@ -1187,6 +1191,13 @@ def run_mt5_trade(
             sl_distance = stop_pips
         tp_distance = effective_tp_pips * pip_size if effective_tp_pips > 0 else sl_distance
 
+    if side == "BUY":
+        sl = entry_price - sl_distance
+        tp = entry_price + tp_distance
+    else:
+        sl = entry_price + sl_distance
+        tp = entry_price - tp_distance
+
     if lot_per_500_balance > 0:
         raw_volume = lot_per_500_balance * (balance / 500.0)
         normalizer = getattr(connector, "normalize_volume", None)
@@ -1208,13 +1219,6 @@ def run_mt5_trade(
     if volume <= 0:
         logger.error("Calculated MT5 volume is too small for {} (allocation={})", symbol, allocation)
         return
-
-    if side == "BUY":
-        sl = entry_price - sl_distance
-        tp = entry_price + tp_distance
-    else:
-        sl = entry_price + sl_distance
-        tp = entry_price - tp_distance
 
     position_state = {
         "side": side,

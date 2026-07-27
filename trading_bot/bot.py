@@ -176,6 +176,9 @@ def run_backtest(
     session_tz_offset: int = SESSION_TZ_OFFSET,
     modeled_spread_pips: float = MODELED_SPREAD_PIPS,
     max_spread_pips: float = MAX_SPREAD_PIPS,
+    signal_model: str = MT5_SIGNAL_MODEL,
+    retest_expiry_bars: int = MT5_RETEST_EXPIRY_BARS,
+    entry_on_touch: bool = MT5_ENTRY_ON_TOUCH,
     export_report: bool = False,
 ):
     c = BinanceConnector()
@@ -200,6 +203,9 @@ def run_backtest(
         max_spread_pips=max_spread_pips,
         initial_capital=INITIAL_CAPITAL,
         pct_per_trade=MAX_PCT_PER_TRADE,
+        signal_model=signal_model,
+        retest_expiry_bars=retest_expiry_bars,
+        entry_on_touch=entry_on_touch,
     )
     logger.info(
         "Backtest results for {} ({}): PnL={} final equity={} trades={}",
@@ -499,6 +505,9 @@ def main():
             session_tz_offset=args.session_tz_offset,
             modeled_spread_pips=args.modeled_spread_pips,
             max_spread_pips=args.max_spread_pips,
+            signal_model=args.signal_model,
+            retest_expiry_bars=args.retest_expiry_bars,
+            entry_on_touch=args.entry_on_touch,
             export_report=args.export_report,
         )
 
