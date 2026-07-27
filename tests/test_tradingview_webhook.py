@@ -50,7 +50,16 @@ class _FakeConnector:
         assert entry_price > 0
         return 0.01
 
-    def place_market_order(self, symbol: str, side: str, volume: float, sl: float, tp: float, comment: str):
+    def place_market_order(
+        self,
+        symbol: str,
+        side: str,
+        volume: float,
+        sl: float,
+        tp: float,
+        comment: str,
+        magic: int | None = None,
+    ):
         self.orders.append(
             {
                 "symbol": symbol,
@@ -59,6 +68,7 @@ class _FakeConnector:
                 "sl": sl,
                 "tp": tp,
                 "comment": comment,
+                "magic": magic,
             }
         )
         return {"retcode": 10009, "order": 1, "deal": 2}
@@ -235,6 +245,7 @@ def test_process_tradingview_signal_stores_timeframe_magic_for_5m(tmp_path):
     assert position is not None
     assert position["timeframe"] == "5m"
     assert position["magic"] == 20260634
+    assert connector.orders[0]["magic"] == 20260634
 
 
 def test_process_tradingview_signal_stores_timeframe_magic_for_5m_with_staged_exit(tmp_path):

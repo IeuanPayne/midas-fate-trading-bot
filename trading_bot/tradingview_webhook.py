@@ -313,6 +313,7 @@ def process_tradingview_signal(
         sl=sl,
         tp=tp,
         comment=f"tv-{signal['strategy_id']}-{timeframe}",
+        magic=signal_magic,
     )
 
     state_store.set_position(state_position_key, position_state)

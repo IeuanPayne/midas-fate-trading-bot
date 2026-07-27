@@ -290,6 +290,7 @@ class MT5Connector:
         sl: float,
         tp: float,
         comment: str,
+        magic: int | None = None,
     ) -> dict[str, Any]:
         side_up = side.upper()
         order_type = mt5.ORDER_TYPE_BUY if side_up == "BUY" else mt5.ORDER_TYPE_SELL
@@ -304,7 +305,7 @@ class MT5Connector:
             "sl": sl,
             "tp": tp,
             "deviation": self.deviation,
-            "magic": self.magic,
+            "magic": int(self.magic if magic is None else magic),
             "comment": comment,
             "type_time": mt5.ORDER_TIME_GTC,
             "type_filling": mt5.ORDER_FILLING_IOC,
