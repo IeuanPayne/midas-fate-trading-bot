@@ -664,6 +664,8 @@ def _maybe_apply_break_even_stop(
     state_position_key: str | None = None,
 ) -> None:
     position_key = state_position_key or symbol
+    min_be_offset_pips = 3.0
+    max_be_offset_pips = 5.0
 
     if not break_even_enabled or break_even_trigger_pips <= 0 or pip_size <= 0:
         return
@@ -686,7 +688,8 @@ def _maybe_apply_break_even_stop(
     if favorable_move < trigger_distance:
         return
 
-    offset_distance = break_even_offset_pips * pip_size
+    effective_offset_pips = min(max_be_offset_pips, max(min_be_offset_pips, break_even_offset_pips))
+    offset_distance = effective_offset_pips * pip_size
     desired_sl = entry_price + offset_distance if side == "BUY" else entry_price - offset_distance
     if not _is_more_protective_stop(side, desired_sl, current_sl):
         return
@@ -719,7 +722,7 @@ def _maybe_apply_break_even_stop(
     if tracked:
         state_store.set_position(position_key, tracked)
     logger.info(
-        "MT5 break-even stop updated: side={} entry={} mark={} old_sl={} new_sl={} trigger_pips={} offset_pips={} response={}",
+        "MT5 break-even stop updated: side={} entry={} mark={} old_sl={} new_sl={} trigger_pips={} offset_pips={} effective_offset_pips={} response={}",
         side,
         entry_price,
         mark_price,
@@ -727,6 +730,7 @@ def _maybe_apply_break_even_stop(
         normalized_sl,
         break_even_trigger_pips,
         break_even_offset_pips,
+        effective_offset_pips,
         response,
     )
 

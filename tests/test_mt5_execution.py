@@ -353,7 +353,7 @@ def test_mt5_trade_trailing_stop_respects_min_step(monkeypatch, tmp_path):
     assert len(connector.sltp_updates) == 0
 
 
-def test_mt5_trade_break_even_moves_sl_to_entry(monkeypatch, tmp_path):
+def test_mt5_trade_break_even_enforces_minimum_profit_offset(monkeypatch, tmp_path):
     connector = FakeMT5Connector()
     connector.position = _FakePosition(ticket=42, side="BUY", volume=0.01, price_open=100.0, sl=95.0, tp=110.0)
 
@@ -384,10 +384,10 @@ def test_mt5_trade_break_even_moves_sl_to_entry(monkeypatch, tmp_path):
     )
 
     assert len(connector.sltp_updates) == 1
-    assert connector.sltp_updates[0]["sl"] == 100.0
+    assert connector.sltp_updates[0]["sl"] == 100.3
     updated = store.get_position("BTCUSD")
     assert updated is not None
-    assert updated["sl"] == 100.0
+    assert updated["sl"] == 100.3
 
 
 def test_mt5_trade_staged_exit_takes_tp1_and_moves_stop(monkeypatch, tmp_path):
