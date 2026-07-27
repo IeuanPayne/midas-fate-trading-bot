@@ -136,6 +136,13 @@ def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTr
         args.auto_magic,
         settings.magic,
     )
+    logger.info(
+        "TVWebhook trailing config: activate_r={} atr_period={} atr_mult={} min_step_atr={}",
+        args.trail_activate_r,
+        args.trail_atr_period,
+        args.trail_atr_mult,
+        args.trail_min_step_atr,
+    )
     logger.info("TVWebhook position policy: {}", settings.position_policy)
     logger.info(
         "TVWebhook position mode: single_position={} allow_multiple_positions={}",
