@@ -213,6 +213,7 @@ def prepare_ema200_channel_signals(
         low1 = float(df.loc[idx, "low"])
         ch_top = max(float(df.loc[idx, "ema200_high"]), float(df.loc[idx, "ema200_low"]))
         ch_bot = min(float(df.loc[idx, "ema200_high"]), float(df.loc[idx, "ema200_low"]))
+        flipped_this_bar = False
 
         if close1 > ch_top:
             channel_state = "ABOVE"
@@ -227,13 +228,15 @@ def prepare_ema200_channel_signals(
             if last_outer_state == "BELOW" and channel_state == "ABOVE":
                 armed_retest = "BULL"
                 bars_since_arm = 0
+                flipped_this_bar = True
             elif last_outer_state == "ABOVE" and channel_state == "BELOW":
                 armed_retest = "BEAR"
                 bars_since_arm = 0
+                flipped_this_bar = True
             last_outer_state = channel_state
 
         retest_touched = False
-        if armed_retest == "BULL":
+        if armed_retest == "BULL" and not flipped_this_bar:
             retest_touched = low1 <= ch_top
             retest_confirmed = retest_touched if entry_on_touch else (retest_touched and close1 >= ch_top)
             if retest_confirmed:
@@ -242,7 +245,7 @@ def prepare_ema200_channel_signals(
                 bars_since_arm = 0
             else:
                 bars_since_arm += 1
-        elif armed_retest == "BEAR":
+        elif armed_retest == "BEAR" and not flipped_this_bar:
             retest_touched = high1 >= ch_bot
             retest_confirmed = retest_touched if entry_on_touch else (retest_touched and close1 <= ch_bot)
             if retest_confirmed:

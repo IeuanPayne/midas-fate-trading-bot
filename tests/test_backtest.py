@@ -136,3 +136,61 @@ def test_ema_channel_backtest_supports_ema200_retest_model():
 
     assert isinstance(results, dict)
     assert "pnl" in results
+
+
+def test_prepare_ema200_channel_signals_does_not_enter_on_flip_bar():
+    close = [100.0] * 60 + [95.0] * 40 + [120.0] * 10 + [110.0, 130.0]
+    high = [value + 1.0 for value in close]
+    low = [value - 1.0 for value in close]
+
+    # Force a wick-touch on the bullish flip candle to verify same-bar entry is blocked.
+    flip_index = 100
+    low[flip_index] = 95.0
+    # Provide a later retest candle that should trigger the first valid long entry.
+    low[-2] = 105.0
+
+    df = pd.DataFrame(
+        {
+            "open": close,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": [1] * len(close),
+            "open_time": pd.date_range("2024-01-01", periods=len(close), freq="1min"),
+            "close_time": pd.date_range("2024-01-01", periods=len(close), freq="1min"),
+        }
+    )
+
+    signals = prepare_ema200_channel_signals(df, ema_len=50, include_state=True)
+
+    assert signals.iloc[flip_index]["armed_retest"] == "BULL"
+    assert not bool(signals.iloc[flip_index]["long_signal"])
+    assert signals["long_signal"].any()
+
+
+def test_prepare_ema200_channel_signals_allows_one_entry_per_bias_cycle():
+    close = [100.0] * 60 + [95.0] * 40 + [120.0] * 8 + [110.0, 122.0, 109.0, 123.0, 108.0, 124.0]
+    high = [value + 1.0 for value in close]
+    low = [value - 1.0 for value in close]
+
+    # Retest candidates while bullish bias remains unchanged.
+    low[-6] = 105.0
+    low[-4] = 104.5
+    low[-2] = 104.0
+
+    df = pd.DataFrame(
+        {
+            "open": close,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": [1] * len(close),
+            "open_time": pd.date_range("2024-01-01", periods=len(close), freq="1min"),
+            "close_time": pd.date_range("2024-01-01", periods=len(close), freq="1min"),
+        }
+    )
+
+    signals = prepare_ema200_channel_signals(df, ema_len=50, include_state=True)
+
+    assert int(signals["long_signal"].sum()) == 1
+    assert int(signals["short_signal"].sum()) == 0
