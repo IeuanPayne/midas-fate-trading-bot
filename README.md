@@ -116,6 +116,44 @@ Notes:
 - Keep `MT5_AUTO_MAGIC=True` so each timeframe maps to a different magic number.
 - If you want entry exactly on wick touch (instead of close confirmation), set `MT5_ENTRY_ON_TOUCH=True`.
 
+### Multi-Instrument Per-Symbol Risk Profiles (Single Webhook Process)
+
+When trading instruments with different pip scales (for example `XAUUSD` + forex pairs + BTC), configure per-symbol overrides to avoid using one global `PIP_SIZE`/SL/TP profile.
+
+Set `TV_SYMBOL_OVERRIDES` in `.env` as JSON:
+
+```json
+{
+  "XAUUSD": {
+    "pip_size": 0.1,
+    "sl_pips": 70,
+    "tp_pips": 120,
+    "max_spread_pips": 20,
+    "risk_pct": 1.0,
+    "break_even_trigger_pips": 12,
+    "break_even_offset_pips": 4
+  },
+  "GBPUSD": {
+    "pip_size": 0.0001,
+    "sl_pips": 20,
+    "tp_pips": 40,
+    "max_spread_pips": 3,
+    "risk_pct": 0.75
+  },
+  "EURAUD": {
+    "pip_size": 0.0001,
+    "sl_pips": 25,
+    "tp_pips": 50,
+    "max_spread_pips": 5,
+    "risk_pct": 0.75
+  }
+}
+```
+
+Supported per-symbol override fields: `max_spread_pips`, `pip_size`, `order_pct`, `use_risk_pct`, `risk_pct`, `sl_pips`, `tp_pips`, `stop_pips`, `lot_per_500_balance`, `staged_exit_enabled`, `staged_be_trigger_pips`, `staged_be_offset_pips`, `staged_trail_pips`, `staged_tp4_open`, `trailing_stop`, `trail_activate_r`, `trail_atr_period`, `trail_atr_mult`, `trail_min_step_atr`, `break_even_enabled`, `break_even_trigger_pips`, `break_even_offset_pips`.
+
+You can also pass the same JSON through CLI with `--tv-symbol-overrides`.
+
 ### TradingView Webhook -> MT5
 
 ```bash

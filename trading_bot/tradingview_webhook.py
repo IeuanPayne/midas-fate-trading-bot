@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -61,6 +61,87 @@ class WebhookTradeSettings:
     management_poll_seconds: float = 5.0
     allow_multiple_positions: bool = False
     position_policy: str = "single_global"
+    symbol_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def _as_override_bool(value: Any, default: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return default
+
+
+def _as_override_float(value: Any, default: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_override_int(value: Any, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _resolve_symbol_settings(settings: WebhookTradeSettings, symbol: str) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "max_spread_pips": settings.max_spread_pips,
+        "pip_size": settings.pip_size,
+        "order_pct": settings.order_pct,
+        "use_risk_pct": settings.use_risk_pct,
+        "risk_pct": settings.risk_pct,
+        "sl_pips": settings.sl_pips,
+        "tp_pips": settings.tp_pips,
+        "stop_pips": settings.stop_pips,
+        "lot_per_500_balance": settings.lot_per_500_balance,
+        "staged_exit_enabled": settings.staged_exit_enabled,
+        "staged_be_trigger_pips": settings.staged_be_trigger_pips,
+        "staged_be_offset_pips": settings.staged_be_offset_pips,
+        "staged_trail_pips": settings.staged_trail_pips,
+        "staged_tp4_open": settings.staged_tp4_open,
+        "trailing_stop": settings.trailing_stop,
+        "trail_activate_r": settings.trail_activate_r,
+        "trail_atr_period": settings.trail_atr_period,
+        "trail_atr_mult": settings.trail_atr_mult,
+        "trail_min_step_atr": settings.trail_min_step_atr,
+        "break_even_enabled": settings.break_even_enabled,
+        "break_even_trigger_pips": settings.break_even_trigger_pips,
+        "break_even_offset_pips": settings.break_even_offset_pips,
+    }
+
+    overrides = settings.symbol_overrides or {}
+    symbol_override = overrides.get(symbol.upper())
+    if not isinstance(symbol_override, dict):
+        return base
+
+    base["max_spread_pips"] = _as_override_float(symbol_override.get("max_spread_pips"), base["max_spread_pips"])
+    base["pip_size"] = _as_override_float(symbol_override.get("pip_size"), base["pip_size"])
+    base["order_pct"] = _as_override_float(symbol_override.get("order_pct"), base["order_pct"])
+    base["use_risk_pct"] = _as_override_bool(symbol_override.get("use_risk_pct"), base["use_risk_pct"])
+    base["risk_pct"] = _as_override_float(symbol_override.get("risk_pct"), base["risk_pct"])
+    base["sl_pips"] = _as_override_float(symbol_override.get("sl_pips"), base["sl_pips"])
+    base["tp_pips"] = _as_override_float(symbol_override.get("tp_pips"), base["tp_pips"])
+    base["stop_pips"] = _as_override_float(symbol_override.get("stop_pips"), base["stop_pips"])
+    base["lot_per_500_balance"] = _as_override_float(symbol_override.get("lot_per_500_balance"), base["lot_per_500_balance"])
+    base["staged_exit_enabled"] = _as_override_bool(symbol_override.get("staged_exit_enabled"), base["staged_exit_enabled"])
+    base["staged_be_trigger_pips"] = _as_override_float(symbol_override.get("staged_be_trigger_pips"), base["staged_be_trigger_pips"])
+    base["staged_be_offset_pips"] = _as_override_float(symbol_override.get("staged_be_offset_pips"), base["staged_be_offset_pips"])
+    base["staged_trail_pips"] = _as_override_float(symbol_override.get("staged_trail_pips"), base["staged_trail_pips"])
+    base["staged_tp4_open"] = _as_override_bool(symbol_override.get("staged_tp4_open"), base["staged_tp4_open"])
+    base["trailing_stop"] = _as_override_bool(symbol_override.get("trailing_stop"), base["trailing_stop"])
+    base["trail_activate_r"] = _as_override_float(symbol_override.get("trail_activate_r"), base["trail_activate_r"])
+    base["trail_atr_period"] = _as_override_int(symbol_override.get("trail_atr_period"), base["trail_atr_period"])
+    base["trail_atr_mult"] = _as_override_float(symbol_override.get("trail_atr_mult"), base["trail_atr_mult"])
+    base["trail_min_step_atr"] = _as_override_float(symbol_override.get("trail_min_step_atr"), base["trail_min_step_atr"])
+    base["break_even_enabled"] = _as_override_bool(symbol_override.get("break_even_enabled"), base["break_even_enabled"])
+    base["break_even_trigger_pips"] = _as_override_float(symbol_override.get("break_even_trigger_pips"), base["break_even_trigger_pips"])
+    base["break_even_offset_pips"] = _as_override_float(symbol_override.get("break_even_offset_pips"), base["break_even_offset_pips"])
+    return base
 
 
 def _effective_magic_for_interval(interval: str, settings: WebhookTradeSettings) -> int:
@@ -207,6 +288,7 @@ def process_tradingview_signal(
     signal_key = f"tv:{signal['signal_id']}"
     position_policy = _effective_position_policy(settings)
     state_position_key = _build_position_key(symbol, timeframe, position_policy)
+    effective = _resolve_symbol_settings(settings, symbol)
 
     if state_store.is_signal_processed(symbol, signal_key):
         return {"status": "duplicate", "signal_id": signal["signal_id"]}
@@ -221,8 +303,8 @@ def process_tradingview_signal(
         state_store.mark_signal_processed(symbol, signal_key, {"action": "skipped", "reason": "position_open"})
         return {"status": "skipped", "reason": "position_open", "signal_id": signal["signal_id"]}
 
-    spread_pips = connector.get_spread_pips(symbol, pip_size=settings.pip_size)
-    if settings.max_spread_pips > 0 and spread_pips > settings.max_spread_pips:
+    spread_pips = connector.get_spread_pips(symbol, pip_size=float(effective["pip_size"]))
+    if float(effective["max_spread_pips"]) > 0 and spread_pips > float(effective["max_spread_pips"]):
         state_store.mark_signal_processed(symbol, signal_key, {"action": "skipped", "reason": "spread_too_wide"})
         return {
             "status": "skipped",
@@ -236,23 +318,29 @@ def process_tradingview_signal(
         raise RuntimeError(f"unable to obtain entry price for {symbol}")
 
     balance = connector.get_account_balance()
-    sl_distance = settings.sl_pips * settings.pip_size if settings.sl_pips > 0 else settings.stop_pips
-    tp_distance = settings.tp_pips * settings.pip_size if settings.tp_pips > 0 else sl_distance
+    pip_size = float(effective["pip_size"])
+    sl_pips = float(effective["sl_pips"])
+    tp_pips = float(effective["tp_pips"])
+    stop_pips = float(effective["stop_pips"])
+    lot_per_500_balance = float(effective["lot_per_500_balance"])
 
-    if settings.lot_per_500_balance > 0:
-        raw_volume = settings.lot_per_500_balance * (balance / 500.0)
+    sl_distance = sl_pips * pip_size if sl_pips > 0 else stop_pips
+    tp_distance = tp_pips * pip_size if tp_pips > 0 else sl_distance
+
+    if lot_per_500_balance > 0:
+        raw_volume = lot_per_500_balance * (balance / 500.0)
         normalizer = getattr(connector, "normalize_volume", None)
         volume = float(normalizer(symbol, raw_volume)) if callable(normalizer) else raw_volume
-    elif settings.use_risk_pct and settings.sl_pips > 0:
-        risk_amount = balance * (settings.risk_pct / 100.0)
+    elif bool(effective["use_risk_pct"]) and sl_pips > 0:
+        risk_amount = balance * (float(effective["risk_pct"]) / 100.0)
         volume = connector.volume_from_risk_pips(
             symbol=symbol,
             risk_amount=risk_amount,
-            sl_pips=settings.sl_pips,
-            pip_size=settings.pip_size,
+            sl_pips=sl_pips,
+            pip_size=pip_size,
         )
     else:
-        allocation = balance * settings.order_pct
+        allocation = balance * float(effective["order_pct"])
         volume = connector.volume_from_allocation(symbol, allocation=allocation, entry_price=entry_price)
 
     if volume <= 0:
@@ -278,19 +366,20 @@ def process_tradingview_signal(
         "updated_at": signal["timestamp"],
         "source": "tradingview",
         "signal_id": signal["signal_id"],
+        "effective_settings": effective,
     }
 
-    if settings.staged_exit_enabled:
+    if bool(effective["staged_exit_enabled"]):
         position_state = _build_staged_position_state(
             side=side,
             entry_price=entry_price,
             sl=sl,
             qty=volume,
-            pip_size=settings.pip_size,
-            staged_be_trigger_pips=settings.staged_be_trigger_pips,
-            staged_be_offset_pips=settings.staged_be_offset_pips,
-            staged_trail_pips=settings.staged_trail_pips,
-            staged_tp4_open=settings.staged_tp4_open,
+            pip_size=pip_size,
+            staged_be_trigger_pips=float(effective["staged_be_trigger_pips"]),
+            staged_be_offset_pips=float(effective["staged_be_offset_pips"]),
+            staged_trail_pips=float(effective["staged_trail_pips"]),
+            staged_tp4_open=bool(effective["staged_tp4_open"]),
         )
         position_state.update(
             {
@@ -302,6 +391,7 @@ def process_tradingview_signal(
                 "source": "tradingview",
                 "strategy_id": signal["strategy_id"],
                 "signal_id": signal["signal_id"],
+                "effective_settings": effective,
             }
         )
         tp = _safe_float(position_state.get("tp", tp), default=tp)
@@ -320,7 +410,7 @@ def process_tradingview_signal(
     state_store.mark_signal_processed(symbol, signal_key, {"action": side.lower(), "qty": volume})
 
     logger.info(
-        "TradingView signal executed: symbol={} timeframe={} side={} volume={} entry={} sl={} tp={} strategy_id={} signal_id={} magic={}",
+        "TradingView signal executed: symbol={} timeframe={} side={} volume={} entry={} sl={} tp={} strategy_id={} signal_id={} magic={} pip_size={} sl_pips={} tp_pips={} risk_pct={}",
         symbol,
         timeframe,
         side,
@@ -331,6 +421,10 @@ def process_tradingview_signal(
         signal["strategy_id"],
         signal["signal_id"],
         signal_magic,
+        pip_size,
+        sl_pips,
+        tp_pips,
+        float(effective["risk_pct"]),
     )
 
     return {
@@ -359,6 +453,7 @@ def _run_position_management_pass(
         symbol = str(tracked.get("symbol") or str(position_key).split(":", 1)[0]).upper()
         tracked_timeframe = str(tracked.get("timeframe") or settings.management_interval).lower()
         tracked_magic = int(tracked.get("magic") or _effective_magic_for_interval(tracked_timeframe, settings))
+        effective = tracked.get("effective_settings") if isinstance(tracked.get("effective_settings"), dict) else _resolve_symbol_settings(settings, symbol)
 
         connector = connector_factory()
         connector.connect()
@@ -368,20 +463,20 @@ def _run_position_management_pass(
                 symbol=symbol,
                 interval=tracked_timeframe,
                 limit=settings.management_limit,
-                pip_size=settings.pip_size,
-                trailing_stop=settings.trailing_stop,
-                trail_activate_r=settings.trail_activate_r,
-                trail_atr_period=settings.trail_atr_period,
-                trail_atr_mult=settings.trail_atr_mult,
-                trail_min_step_atr=settings.trail_min_step_atr,
-                break_even_enabled=settings.break_even_enabled,
-                break_even_trigger_pips=settings.break_even_trigger_pips,
-                break_even_offset_pips=settings.break_even_offset_pips,
-                staged_exit_enabled=settings.staged_exit_enabled,
-                staged_be_trigger_pips=settings.staged_be_trigger_pips,
-                staged_be_offset_pips=settings.staged_be_offset_pips,
-                staged_trail_pips=settings.staged_trail_pips,
-                staged_tp4_open=settings.staged_tp4_open,
+                pip_size=float(effective.get("pip_size", settings.pip_size)),
+                trailing_stop=bool(effective.get("trailing_stop", settings.trailing_stop)),
+                trail_activate_r=float(effective.get("trail_activate_r", settings.trail_activate_r)),
+                trail_atr_period=int(effective.get("trail_atr_period", settings.trail_atr_period)),
+                trail_atr_mult=float(effective.get("trail_atr_mult", settings.trail_atr_mult)),
+                trail_min_step_atr=float(effective.get("trail_min_step_atr", settings.trail_min_step_atr)),
+                break_even_enabled=bool(effective.get("break_even_enabled", settings.break_even_enabled)),
+                break_even_trigger_pips=float(effective.get("break_even_trigger_pips", settings.break_even_trigger_pips)),
+                break_even_offset_pips=float(effective.get("break_even_offset_pips", settings.break_even_offset_pips)),
+                staged_exit_enabled=bool(effective.get("staged_exit_enabled", settings.staged_exit_enabled)),
+                staged_be_trigger_pips=float(effective.get("staged_be_trigger_pips", settings.staged_be_trigger_pips)),
+                staged_be_offset_pips=float(effective.get("staged_be_offset_pips", settings.staged_be_offset_pips)),
+                staged_trail_pips=float(effective.get("staged_trail_pips", settings.staged_trail_pips)),
+                staged_tp4_open=bool(effective.get("staged_tp4_open", settings.staged_tp4_open)),
                 magic=tracked_magic,
                 state_position_key=str(position_key),
                 state_file=settings.state_file,

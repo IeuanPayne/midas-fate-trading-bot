@@ -25,12 +25,15 @@ class _FakeConnector:
         self.orders = []
         self.position = None
         self.net_position_magic_calls = []
+        self.last_spread_pip_size = None
+        self.last_risk_call = None
 
     def get_net_position(self, symbol: str, magic: int | None = None):
         self.net_position_magic_calls.append(magic)
         return self.position
 
     def get_spread_pips(self, symbol: str, pip_size: float = 0.10) -> float:
+        self.last_spread_pip_size = pip_size
         return 1.0
 
     def get_symbol_price(self, symbol: str, side: str = "BUY") -> float:
@@ -43,6 +46,12 @@ class _FakeConnector:
         assert risk_amount > 0
         assert sl_pips > 0
         assert pip_size > 0
+        self.last_risk_call = {
+            "symbol": symbol,
+            "risk_amount": risk_amount,
+            "sl_pips": sl_pips,
+            "pip_size": pip_size,
+        }
         return 0.01
 
     def volume_from_allocation(self, symbol: str, allocation: float, entry_price: float) -> float:
@@ -343,6 +352,48 @@ def test_process_tradingview_signal_timeframe_policy_checks_magic_not_global(tmp
     assert connector.net_position_magic_calls == [20260634]
 
 
+def test_process_tradingview_signal_applies_symbol_overrides(tmp_path):
+    connector = _FakeConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.symbol_overrides = {
+        "EURAUD": {
+            "pip_size": 0.0001,
+            "sl_pips": 25,
+            "tp_pips": 50,
+            "risk_pct": 2.0,
+            "max_spread_pips": 5.0,
+            "break_even_trigger_pips": 10.0,
+            "break_even_offset_pips": 3.0,
+        }
+    }
+
+    signal = {
+        "signal_id": "override-001",
+        "strategy_id": "playbit",
+        "symbol": "EURAUD",
+        "timeframe": "5m",
+        "side": "BUY",
+        "timestamp": "2026-07-16T10:48:00Z",
+    }
+
+    result = process_tradingview_signal(connector, signal, settings)
+
+    assert result["status"] == "filled"
+    assert connector.last_spread_pip_size == 0.0001
+    assert connector.last_risk_call is not None
+    assert connector.last_risk_call["sl_pips"] == 25
+    assert connector.last_risk_call["pip_size"] == 0.0001
+    assert connector.last_risk_call["risk_amount"] == 200.0
+    assert connector.orders[0]["sl"] == 99.9975
+    assert connector.orders[0]["tp"] == 100.005
+
+    store = TradingStateStore(str(tmp_path / "tv_state.db"))
+    position = store.get_position("EURAUD")
+    assert position is not None
+    assert position["effective_settings"]["pip_size"] == 0.0001
+    assert position["effective_settings"]["break_even_trigger_pips"] == 10.0
+
+
 def test_is_sdk_web_language_probe_matches_expected_path():
     assert _is_sdk_web_language_probe("/SDK/webLanguage") is True
     assert _is_sdk_web_language_probe("/SDK/webLanguage/") is True
@@ -400,3 +451,55 @@ def test_run_position_management_pass_manages_tracked_positions(monkeypatch, tmp
 
     assert managed_count == 1
     assert managed_calls == [("XAUUSD", "5m", 20260634)]
+
+
+def test_run_position_management_pass_uses_stored_effective_settings(monkeypatch, tmp_path):
+    settings = _staged_settings(str(tmp_path / "tv_state.db"))
+    store = TradingStateStore(settings.state_file)
+    store.set_position(
+        "EURAUD:5m",
+        {
+            "symbol": "EURAUD",
+            "side": "BUY",
+            "qty": 0.02,
+            "entry_price": 1.1000,
+            "sl": 1.0970,
+            "tp": 1.1060,
+            "timeframe": "5m",
+            "magic": 20260634,
+            "effective_settings": {
+                "pip_size": 0.0001,
+                "trailing_stop": True,
+                "trail_activate_r": 0.8,
+                "trail_atr_period": 14,
+                "trail_atr_mult": 1.2,
+                "trail_min_step_atr": 0.25,
+                "break_even_enabled": True,
+                "break_even_trigger_pips": 12.0,
+                "break_even_offset_pips": 4.0,
+                "staged_exit_enabled": False,
+                "staged_be_trigger_pips": 30.0,
+                "staged_be_offset_pips": 5.0,
+                "staged_trail_pips": 50.0,
+                "staged_tp4_open": False,
+            },
+        },
+    )
+
+    captured = {}
+
+    def fake_manage_mt5_position_cycle(**kwargs):
+        captured.update(kwargs)
+        return True
+
+    monkeypatch.setattr("trading_bot.tradingview_webhook.manage_mt5_position_cycle", fake_manage_mt5_position_cycle)
+
+    connector = _FakeConnector()
+    managed_count = _run_position_management_pass(connector_factory=lambda: connector, settings=settings)
+
+    assert managed_count == 1
+    assert captured["symbol"] == "EURAUD"
+    assert captured["pip_size"] == 0.0001
+    assert captured["break_even_trigger_pips"] == 12.0
+    assert captured["break_even_offset_pips"] == 4.0
+    assert captured["trailing_stop"] is True

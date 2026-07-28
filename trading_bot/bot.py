@@ -1,4 +1,5 @@
 import argparse
+import json
 
 from loguru import logger
 
@@ -61,6 +62,7 @@ from .config import (
     TV_ALLOWED_SYMBOLS,
     TV_ALLOWED_TIMEFRAMES,
     TV_POSITION_POLICY,
+    TV_SYMBOL_OVERRIDES,
     TV_WEBHOOK_HOST,
     TV_WEBHOOK_PATH,
     TV_WEBHOOK_PORT,
@@ -157,6 +159,32 @@ def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTr
         str(MT5_SERVER or "<empty>"),
         str(MT5_SYMBOL or args.symbol),
     )
+    logger.info(
+        "TVWebhook symbol overrides: symbols={}",
+        sorted(list((settings.symbol_overrides or {}).keys())),
+    )
+
+
+def _parse_tv_symbol_overrides(raw: str) -> dict:
+    text = str(raw or "").strip()
+    if not text:
+        return {}
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"tv-symbol-overrides must be valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("tv-symbol-overrides must be a JSON object")
+
+    normalized: dict[str, dict] = {}
+    for symbol, overrides in parsed.items():
+        key = str(symbol).strip().upper()
+        if not key:
+            continue
+        if not isinstance(overrides, dict):
+            raise ValueError(f"tv-symbol-overrides value for {key} must be an object")
+        normalized[key] = overrides
+    return normalized
 
 
 def run_backtest(
@@ -309,6 +337,7 @@ def main():
     parser.add_argument("--tv-staged-be-offset-pips", type=float, default=MT5_STAGED_BE_OFFSET_PIPS)
     parser.add_argument("--tv-staged-trail-pips", type=float, default=MT5_STAGED_TRAIL_PIPS)
     parser.add_argument("--tv-staged-tp4-open", action=argparse.BooleanOptionalAction, default=MT5_STAGED_TP4_OPEN)
+    parser.add_argument("--tv-symbol-overrides", default=json.dumps(TV_SYMBOL_OVERRIDES))
     parser.add_argument("--output", type=str, help="CSV output file for grid backtest results")
     parser.add_argument("--export-report", action="store_true", help="Generate HTML report for backtest")
     args = parser.parse_args()
@@ -409,6 +438,11 @@ def main():
         if not args.tv_secret:
             parser.error("tv-webhook mode requires TV_WEBHOOK_SECRET (or --tv-secret)")
 
+        try:
+            tv_symbol_overrides = _parse_tv_symbol_overrides(args.tv_symbol_overrides)
+        except ValueError as exc:
+            parser.error(str(exc))
+
         magic = _effective_magic(args.interval, args.base_magic, args.auto_magic)
 
         def _connector_factory() -> MT5Connector:
@@ -452,6 +486,7 @@ def main():
             allow_multiple_positions=args.allow_multiple_positions,
             lot_per_500_balance=args.lot_per_500_balance,
             position_policy=args.tv_position_policy,
+            symbol_overrides=tv_symbol_overrides,
         )
 
         _log_tv_webhook_startup_config(args, settings)

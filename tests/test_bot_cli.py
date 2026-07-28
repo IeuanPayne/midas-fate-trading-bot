@@ -324,3 +324,35 @@ def test_bot_main_tv_webhook_passes_position_policy(monkeypatch):
 
     settings = captured["settings"]
     assert getattr(settings, "position_policy") == "single_timeframe"
+
+
+def test_bot_main_tv_webhook_passes_symbol_overrides(monkeypatch):
+    args = [
+        "trading_bot.bot",
+        "--mode",
+        "tv-webhook",
+        "--tv-secret",
+        "test-secret",
+        "--tv-symbol-overrides",
+        '{"XAUUSD":{"pip_size":0.1},"EURAUD":{"pip_size":0.0001,"sl_pips":25}}',
+    ]
+    monkeypatch.setattr("sys.argv", args)
+
+    monkeypatch.setattr("trading_bot.bot.MT5_LOGIN", "123456")
+    monkeypatch.setattr("trading_bot.bot.MT5_PASSWORD", "pass")
+    monkeypatch.setattr("trading_bot.bot.MT5_SERVER", "server")
+    monkeypatch.setattr("trading_bot.bot.validate_runtime_args", lambda mode, order_pct, stop_pips: None)
+
+    captured: dict[str, object] = {}
+
+    def fake_start_server(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr("trading_bot.bot.start_tradingview_webhook_server", fake_start_server)
+    main()
+
+    settings = captured["settings"]
+    overrides = getattr(settings, "symbol_overrides")
+    assert "XAUUSD" in overrides
+    assert "EURAUD" in overrides
+    assert overrides["EURAUD"]["sl_pips"] == 25
