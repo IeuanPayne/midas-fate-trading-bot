@@ -467,7 +467,12 @@ def _run_position_management_pass(
         symbol = str(tracked.get("symbol") or str(position_key).split(":", 1)[0]).upper()
         tracked_timeframe = str(tracked.get("timeframe") or settings.management_interval).lower()
         tracked_magic = int(tracked.get("magic") or _effective_magic_for_interval(tracked_timeframe, settings))
-        effective = tracked.get("effective_settings") if isinstance(tracked.get("effective_settings"), dict) else _resolve_symbol_settings(settings, symbol)
+        raw_effective = tracked.get("effective_settings")
+        effective: dict[str, Any]
+        if isinstance(raw_effective, dict):
+            effective = raw_effective
+        else:
+            effective = _resolve_symbol_settings(settings, symbol)
 
         connector = connector_factory()
         connector.connect()
