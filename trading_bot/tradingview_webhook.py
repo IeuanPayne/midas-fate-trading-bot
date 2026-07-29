@@ -90,6 +90,7 @@ def _as_override_int(value: Any, default: int) -> int:
 
 def _resolve_symbol_settings(settings: WebhookTradeSettings, symbol: str) -> dict[str, Any]:
     base: dict[str, Any] = {
+        "broker_symbol": symbol,
         "max_spread_pips": settings.max_spread_pips,
         "pip_size": settings.pip_size,
         "order_pct": settings.order_pct,
@@ -118,6 +119,12 @@ def _resolve_symbol_settings(settings: WebhookTradeSettings, symbol: str) -> dic
     symbol_override = overrides.get(symbol.upper())
     if not isinstance(symbol_override, dict):
         return base
+
+    raw_broker_symbol = symbol_override.get("broker_symbol")
+    if raw_broker_symbol is not None:
+        broker_symbol = str(raw_broker_symbol).strip().upper()
+        if broker_symbol:
+            base["broker_symbol"] = broker_symbol
 
     base["max_spread_pips"] = _as_override_float(symbol_override.get("max_spread_pips"), base["max_spread_pips"])
     base["pip_size"] = _as_override_float(symbol_override.get("pip_size"), base["pip_size"])
@@ -289,21 +296,23 @@ def process_tradingview_signal(
     position_policy = _effective_position_policy(settings)
     state_position_key = _build_position_key(symbol, timeframe, position_policy)
     effective = _resolve_symbol_settings(settings, symbol)
+    broker_symbol = str(effective.get("broker_symbol") or symbol).upper()
+    state_position_key = _build_position_key(broker_symbol, timeframe, position_policy)
 
     if state_store.is_signal_processed(symbol, signal_key):
         return {"status": "duplicate", "signal_id": signal["signal_id"]}
 
     position = None
     if position_policy == "single_global":
-        position = connector.get_net_position(symbol, magic=None)
+        position = connector.get_net_position(broker_symbol, magic=None)
     elif position_policy == "single_timeframe":
-        position = connector.get_net_position(symbol, magic=signal_magic)
+        position = connector.get_net_position(broker_symbol, magic=signal_magic)
 
     if position is not None and position_policy != "allow_multiple":
         state_store.mark_signal_processed(symbol, signal_key, {"action": "skipped", "reason": "position_open"})
         return {"status": "skipped", "reason": "position_open", "signal_id": signal["signal_id"]}
 
-    spread_pips = connector.get_spread_pips(symbol, pip_size=float(effective["pip_size"]))
+    spread_pips = connector.get_spread_pips(broker_symbol, pip_size=float(effective["pip_size"]))
     if float(effective["max_spread_pips"]) > 0 and spread_pips > float(effective["max_spread_pips"]):
         state_store.mark_signal_processed(symbol, signal_key, {"action": "skipped", "reason": "spread_too_wide"})
         return {
@@ -313,9 +322,9 @@ def process_tradingview_signal(
             "signal_id": signal["signal_id"],
         }
 
-    entry_price = connector.get_symbol_price(symbol, side=side)
+    entry_price = connector.get_symbol_price(broker_symbol, side=side)
     if entry_price <= 0:
-        raise RuntimeError(f"unable to obtain entry price for {symbol}")
+        raise RuntimeError(f"unable to obtain entry price for {symbol} (broker symbol: {broker_symbol})")
 
     balance = connector.get_account_balance()
     pip_size = float(effective["pip_size"])
@@ -334,14 +343,14 @@ def process_tradingview_signal(
     elif bool(effective["use_risk_pct"]) and sl_pips > 0:
         risk_amount = balance * (float(effective["risk_pct"]) / 100.0)
         volume = connector.volume_from_risk_pips(
-            symbol=symbol,
+            symbol=broker_symbol,
             risk_amount=risk_amount,
             sl_pips=sl_pips,
             pip_size=pip_size,
         )
     else:
         allocation = balance * float(effective["order_pct"])
-        volume = connector.volume_from_allocation(symbol, allocation=allocation, entry_price=entry_price)
+        volume = connector.volume_from_allocation(broker_symbol, allocation=allocation, entry_price=entry_price)
 
     if volume <= 0:
         raise RuntimeError(f"calculated volume is too small for {symbol}")
@@ -355,6 +364,8 @@ def process_tradingview_signal(
 
     position_state = {
         "symbol": symbol,
+        "alert_symbol": symbol,
+        "broker_symbol": broker_symbol,
         "position_key": state_position_key,
         "side": side,
         "qty": volume,
@@ -383,7 +394,9 @@ def process_tradingview_signal(
         )
         position_state.update(
             {
-                "symbol": symbol,
+                "symbol": broker_symbol,
+                "alert_symbol": symbol,
+                "broker_symbol": broker_symbol,
                 "position_key": state_position_key,
                 "timeframe": timeframe,
                 "magic": signal_magic,
@@ -397,7 +410,7 @@ def process_tradingview_signal(
         tp = _safe_float(position_state.get("tp", tp), default=tp)
 
     response = connector.place_market_order(
-        symbol=symbol,
+        symbol=broker_symbol,
         side=side,
         volume=volume,
         sl=sl,
@@ -410,8 +423,9 @@ def process_tradingview_signal(
     state_store.mark_signal_processed(symbol, signal_key, {"action": side.lower(), "qty": volume})
 
     logger.info(
-        "TradingView signal executed: symbol={} timeframe={} side={} volume={} entry={} sl={} tp={} strategy_id={} signal_id={} magic={} pip_size={} sl_pips={} tp_pips={} risk_pct={}",
+        "TradingView signal executed: symbol={} broker_symbol={} timeframe={} side={} volume={} entry={} sl={} tp={} strategy_id={} signal_id={} magic={} pip_size={} sl_pips={} tp_pips={} risk_pct={}",
         symbol,
+        broker_symbol,
         timeframe,
         side,
         volume,

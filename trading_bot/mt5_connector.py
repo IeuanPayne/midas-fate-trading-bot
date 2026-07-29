@@ -133,6 +133,10 @@ class MT5Connector:
         return float(info.equity)
 
     def get_symbol_price(self, symbol: str, side: str = "BUY") -> float:
+        try:
+            self.ensure_symbol(symbol)
+        except Exception:
+            return 0.0
         tick = mt5.symbol_info_tick(symbol)
         if tick is None:
             return 0.0

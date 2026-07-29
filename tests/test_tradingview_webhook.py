@@ -27,12 +27,14 @@ class _FakeConnector:
         self.net_position_magic_calls = []
         self.last_spread_pip_size = None
         self.last_risk_call = None
+        self.last_spread_symbol = None
 
     def get_net_position(self, symbol: str, magic: int | None = None):
         self.net_position_magic_calls.append(magic)
         return self.position
 
     def get_spread_pips(self, symbol: str, pip_size: float = 0.10) -> float:
+        self.last_spread_symbol = symbol
         self.last_spread_pip_size = pip_size
         return 1.0
 
@@ -392,6 +394,40 @@ def test_process_tradingview_signal_applies_symbol_overrides(tmp_path):
     assert position is not None
     assert position["effective_settings"]["pip_size"] == 0.0001
     assert position["effective_settings"]["break_even_trigger_pips"] == 10.0
+
+
+def test_process_tradingview_signal_uses_broker_symbol_override(tmp_path):
+    connector = _FakeConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.symbol_overrides = {
+        "EURAUD": {
+            "broker_symbol": "EURAUD.a",
+            "pip_size": 0.0001,
+            "sl_pips": 70,
+            "tp_pips": 70,
+        }
+    }
+
+    signal = {
+        "signal_id": "broker-map-001",
+        "strategy_id": "playbit",
+        "symbol": "EURAUD",
+        "timeframe": "5m",
+        "side": "SELL",
+        "timestamp": "2026-07-16T10:48:00Z",
+    }
+
+    result = process_tradingview_signal(connector, signal, settings)
+
+    assert result["status"] == "filled"
+    assert connector.last_spread_symbol == "EURAUD.A"
+    assert connector.orders[0]["symbol"] == "EURAUD.A"
+
+    store = TradingStateStore(str(tmp_path / "tv_state.db"))
+    position = store.get_position("EURAUD.A")
+    assert position is not None
+    assert position["alert_symbol"] == "EURAUD"
+    assert position["broker_symbol"] == "EURAUD.A"
 
 
 def test_is_sdk_web_language_probe_matches_expected_path():
