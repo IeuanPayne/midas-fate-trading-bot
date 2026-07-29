@@ -1,16 +1,29 @@
 from __future__ import annotations
 
+import http.client
+import json
+import threading
+import time
 from dataclasses import dataclass
+from http.server import ThreadingHTTPServer
 
 from trading_bot.state_store import TradingStateStore
 from trading_bot.tradingview_webhook import (
     WebhookTradeSettings,
+    _as_override_bool,
+    _as_override_float,
+    _as_override_int,
+    _build_position_key,
+    _effective_magic_for_interval,
+    _effective_position_policy,
     _is_sdk_web_language_probe,
     _is_source_ip_allowed,
+    _normalize_side,
     _parse_allowed_source_ips,
     _run_position_management_pass,
     _should_suppress_probe_log,
     process_tradingview_signal,
+    start_tradingview_webhook_server,
     validate_and_normalize_alert,
 )
 
@@ -539,3 +552,205 @@ def test_run_position_management_pass_uses_stored_effective_settings(monkeypatch
     assert captured["break_even_trigger_pips"] == 12.0
     assert captured["break_even_offset_pips"] == 4.0
     assert captured["trailing_stop"] is True
+
+
+def test_webhook_helper_overrides_and_side_normalization():
+    assert _as_override_bool(True, default=False) is True
+    assert _as_override_bool("yes", default=False) is True
+    assert _as_override_bool(0, default=True) is False
+    assert _as_override_float("1.25", default=0.0) == 1.25
+    assert _as_override_float("bad", default=2.0) == 2.0
+    assert _as_override_int("7", default=0) == 7
+    assert _as_override_int("bad", default=3) == 3
+    assert _normalize_side("long") == "BUY"
+    assert _normalize_side("short") == "SELL"
+
+    try:
+        _normalize_side("flat")
+        assert False, "expected ValueError"
+    except ValueError:
+        assert True
+
+
+def test_webhook_helper_position_policy_and_magic(tmp_path):
+    settings = _settings(str(tmp_path / "tv_state.db"))
+
+    assert _effective_magic_for_interval("5m", settings) == 20260634
+    settings.auto_magic = False
+    assert _effective_magic_for_interval("5m", settings) == settings.base_magic
+
+    settings.allow_multiple_positions = False
+    settings.position_policy = "single_timeframe"
+    assert _effective_position_policy(settings) == "single_timeframe"
+    assert _build_position_key("EURAUD", "5m", "single_timeframe") == "EURAUD:5m"
+    settings.allow_multiple_positions = True
+    assert _effective_position_policy(settings) == "allow_multiple"
+
+
+def test_validate_and_normalize_alert_rejects_allowlists_and_missing_fields():
+    try:
+        validate_and_normalize_alert({"secret": "x", "side": "buy"}, secret="x")
+        assert False, "expected symbol validation"
+    except ValueError as exc:
+        assert "symbol is required" in str(exc)
+
+    try:
+        validate_and_normalize_alert(
+            {"secret": "x", "symbol": "EURAUD", "side": "buy", "timeframe": "1m"},
+            secret="x",
+            allowed_symbols=["XAUUSD"],
+        )
+        assert False, "expected allowlist validation"
+    except ValueError as exc:
+        assert "not allowed" in str(exc)
+
+    try:
+        validate_and_normalize_alert(
+            {"secret": "x", "symbol": "EURAUD", "side": "buy", "timeframe": "1m"},
+            secret="x",
+            allowed_timeframes=["5m"],
+        )
+        assert False, "expected timeframe validation"
+    except ValueError as exc:
+        assert "timeframe" in str(exc)
+
+
+def test_process_tradingview_signal_spread_entry_and_volume_errors(tmp_path):
+    class _EdgeConnector(_FakeConnector):
+        def __init__(self):
+            super().__init__()
+            self._price = 100.0
+            self._spread = 1.0
+            self._vol = 0.01
+
+        def get_symbol_price(self, symbol: str, side: str = "BUY") -> float:
+            return self._price
+
+        def get_spread_pips(self, symbol: str, pip_size: float = 0.10) -> float:
+            return self._spread
+
+        def volume_from_risk_pips(self, symbol: str, risk_amount: float, sl_pips: float, pip_size: float) -> float:
+            return self._vol
+
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    signal = {
+        "signal_id": "edge-001",
+        "strategy_id": "playbit",
+        "symbol": "EURAUD",
+        "timeframe": "5m",
+        "side": "BUY",
+        "timestamp": "2026-07-16T10:00:00Z",
+    }
+
+    connector = _EdgeConnector()
+    settings.max_spread_pips = 0.5
+    result = process_tradingview_signal(connector, signal, settings)
+    assert result["status"] == "skipped"
+    assert result["reason"] == "spread_too_wide"
+
+    connector = _EdgeConnector()
+    connector._price = 0.0
+    try:
+        process_tradingview_signal(connector, signal, _settings(str(tmp_path / "tv_state2.db")))
+        assert False, "expected entry price error"
+    except RuntimeError as exc:
+        assert "unable to obtain entry price" in str(exc)
+
+    connector = _EdgeConnector()
+    connector._vol = 0.0
+    try:
+        process_tradingview_signal(connector, signal, _settings(str(tmp_path / "tv_state3.db")))
+        assert False, "expected volume error"
+    except RuntimeError as exc:
+        assert "calculated volume is too small" in str(exc)
+
+
+def test_start_webhook_server_handles_http_paths_and_post_outcomes(monkeypatch, tmp_path):
+    class _CaptureServer(ThreadingHTTPServer):
+        last_instance = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            _CaptureServer.last_instance = self
+
+    monkeypatch.setattr("trading_bot.tradingview_webhook.ThreadingHTTPServer", _CaptureServer)
+
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.management_poll_seconds = 60.0
+    errors = []
+
+    def _run_server():
+        try:
+            start_tradingview_webhook_server(
+                host="127.0.0.1",
+                port=0,
+                path="/tradingview/webhook",
+                secret="test-secret",
+                connector_factory=lambda: _FakeConnector(),
+                settings=settings,
+                allowed_symbols=["EURAUD"],
+                allowed_timeframes=["5m", "15m"],
+                allowed_source_ips=["127.0.0.1"],
+            )
+        except Exception as exc:
+            errors.append(exc)
+
+    server_thread = threading.Thread(
+        target=_run_server,
+        daemon=True,
+    )
+    server_thread.start()
+
+    deadline = time.time() + 3
+    while _CaptureServer.last_instance is None and time.time() < deadline:
+        time.sleep(0.01)
+
+    server = _CaptureServer.last_instance
+    assert not errors
+    assert server is not None
+    host, port = server.server_address
+
+    conn = http.client.HTTPConnection(host, port, timeout=3)
+    conn.request("GET", "/")
+    resp = conn.getresponse()
+    assert resp.status == 200
+    resp.read()
+
+    conn.request("GET", "/SDK/webLanguage")
+    resp = conn.getresponse()
+    assert resp.status == 200
+    resp.read()
+
+    conn.request("HEAD", "/missing")
+    resp = conn.getresponse()
+    assert resp.status == 404
+    resp.read()
+
+    conn.request("POST", "/wrong", body=json.dumps({}).encode("utf-8"), headers={"Content-Type": "application/json"})
+    resp = conn.getresponse()
+    assert resp.status == 404
+    resp.read()
+
+    conn.request("POST", "/tradingview/webhook", body=b"", headers={"Content-Type": "application/json"})
+    resp = conn.getresponse()
+    assert resp.status == 400
+    resp.read()
+
+    payload = {
+        "secret": "test-secret",
+        "symbol": "EURAUD",
+        "timeframe": "5m",
+        "side": "buy",
+        "strategy_id": "manual",
+        "signal_id": "manual-001",
+        "timestamp": "2026-07-29T20:00:00Z",
+    }
+    conn.request("POST", "/tradingview/webhook", body=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"})
+    resp = conn.getresponse()
+    assert resp.status == 200
+    resp.read()
+    conn.close()
+
+    server.shutdown()
+    server.server_close()
+    server_thread.join(timeout=2)

@@ -21,3 +21,34 @@ def test_state_store_signal_dedup(tmp_path):
     assert store.is_signal_processed("BTCUSDT", signal_id) is False
     store.mark_signal_processed("BTCUSDT", signal_id, {"action": "buy"})
     assert store.is_signal_processed("BTCUSDT", signal_id) is True
+
+
+def test_state_store_save_load_roundtrip(tmp_path):
+    store = TradingStateStore(str(tmp_path / "state.db"))
+    payload = {
+        "positions": {
+            "BTCUSDT": {"side": "LONG", "qty": 0.1},
+            "EURAUD": {"side": "SHORT", "qty": 0.2},
+        },
+        "signals": {
+            "BTCUSDT": {
+                "sig-1": {"action": "buy"},
+                "sig-2": {"action": "sell"},
+            }
+        },
+    }
+    store.save(payload)
+
+    loaded = store.load()
+    assert loaded["positions"]["BTCUSDT"]["side"] == "LONG"
+    assert loaded["positions"]["EURAUD"]["qty"] == 0.2
+    assert loaded["signals"]["BTCUSDT"]["sig-1"]["action"] == "buy"
+
+
+def test_state_store_runtime_state_roundtrip_and_default(tmp_path):
+    store = TradingStateStore(str(tmp_path / "state.db"))
+    assert store.get_runtime_state("missing") is None
+    assert store.get_runtime_state("missing", default={"ok": True}) == {"ok": True}
+
+    store.set_runtime_state("daily", {"trades": 3})
+    assert store.get_runtime_state("daily") == {"trades": 3}
