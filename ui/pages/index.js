@@ -64,7 +64,8 @@ function formatUptime(seconds) {
 
 export default function Home() {
     const [statusMessage, setStatusMessage] = useState('');
-    const [lastUpdated, setLastUpdated] = useState(new Date());
+    const [lastUpdated, setLastUpdated] = useState(null);
+    const [clientNow, setClientNow] = useState(null);
     const [runtime, setRuntime] = useState({
         running: false,
         uptimeSeconds: 0,
@@ -99,6 +100,12 @@ export default function Home() {
         loadRuntime();
         loadConfig();
         const timer = setInterval(loadRuntime, 15000);
+        return () => clearInterval(timer);
+    }, []);
+
+    useEffect(() => {
+        setClientNow(new Date());
+        const timer = setInterval(() => setClientNow(new Date()), 1000);
         return () => clearInterval(timer);
     }, []);
 
@@ -179,7 +186,7 @@ export default function Home() {
                         <p>Monitor and manage your Midas Fate trading stack.</p>
                     </div>
                     <div className="topbar-actions">
-                        <span className="muted">Last updated: {lastUpdated.toLocaleTimeString()}</span>
+                        <span className="muted">Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '--:--:--'}</span>
                         <button className="btn-gold" onClick={restartBot}>Restart Bot</button>
                     </div>
                 </header>
@@ -219,7 +226,7 @@ export default function Home() {
                                 <div className="overview-row"><span>Bot Name</span><strong>{runtime.botName}</strong></div>
                                 <div className="overview-row"><span>Environment</span><strong>{runtime.environment}</strong></div>
                                 <div className="overview-row"><span>Exchange</span><strong>{runtime.exchange}</strong></div>
-                                <div className="overview-row"><span>Server Time</span><strong>{new Date().toLocaleString()}</strong></div>
+                                <div className="overview-row"><span>Server Time</span><strong>{clientNow ? clientNow.toLocaleString() : 'Synchronizing...'}</strong></div>
                                 <div className="overview-row"><span>Exposure</span><strong>{formatPct(runtime.exposurePct)}</strong></div>
                             </div>
                             <div className="overview-card">

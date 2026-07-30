@@ -20,7 +20,7 @@ export default function StatusPage() {
         pnlTodayPct: 0,
         exposurePct: 0,
     });
-    const [lastCheck, setLastCheck] = useState(new Date());
+    const [lastCheck, setLastCheck] = useState(null);
 
     const load = async () => {
         const res = await fetch('/api/status');
@@ -40,7 +40,7 @@ export default function StatusPage() {
         <main className="status-page">
             <section className="status-card">
                 <h1>Trading Bot Status</h1>
-                <p className="muted">Last checked: {lastCheck.toLocaleTimeString()}</p>
+                <p className="muted">Last checked: {lastCheck ? lastCheck.toLocaleTimeString() : '--:--:--'}</p>
                 <span className={chipClass}>{status}</span>
                 <p>
                     The server watchdog reports the webhook execution process as <strong>{status}</strong>.
