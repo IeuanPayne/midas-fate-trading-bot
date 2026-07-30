@@ -1,0 +1,32 @@
+version: "3.9"
+
+services:
+  bot:
+    build:
+      context: ..
+      dockerfile: deployment/docker/bot/Dockerfile
+    env_file:
+      - ./env/.env.production
+    restart: unless-stopped
+    command: ["python", "-m", "trading_bot.bot", "--mode", "tv-webhook"]
+
+  ui:
+    build:
+      context: ..
+      dockerfile: deployment/docker/ui/Dockerfile
+    env_file:
+      - ./env/.env.production
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/trading-ui.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - ui
+    restart: unless-stopped

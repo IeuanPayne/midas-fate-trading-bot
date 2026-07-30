@@ -1,0 +1,15 @@
+[Unit]
+Description=Trading UI
+After=network.target
+
+[Service]
+WorkingDirectory=/home/your-user/trading-bot-binance
+EnvironmentFile=/home/your-user/trading-bot-binance/deployment/env/.env.production
+ExecStart=/home/your-user/trading-bot-binance/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 3000
+Restart=always
+RestartSec=10
+User=your-user
+Group=your-user
+
+[Install]
+WantedBy=multi-user.target
