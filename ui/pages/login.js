@@ -45,7 +45,7 @@ export default function LoginPage() {
                     </div>
                 </div>
 
-                <p className="muted">Use an admin account or a created user account to access the control panel.</p>
+                <p className="muted">Enter your user credentials to access the control panel.</p>
 
                 <form className="login-form" onSubmit={handleSubmit}>
                     <label>

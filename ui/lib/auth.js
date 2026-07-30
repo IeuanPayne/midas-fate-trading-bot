@@ -11,30 +11,59 @@ function isSecureCookie() {
     return process.env.NODE_ENV === 'production';
 }
 
+function toBase64(binary) {
+    if (typeof Buffer !== 'undefined') {
+        return Buffer.from(binary, 'binary').toString('base64');
+    }
+    if (typeof btoa !== 'undefined') {
+        return btoa(binary);
+    }
+    throw new Error('Base64 encoder unavailable in this runtime');
+}
+
+function fromBase64(base64Value) {
+    if (typeof Buffer !== 'undefined') {
+        return Buffer.from(base64Value, 'base64').toString('binary');
+    }
+    if (typeof atob !== 'undefined') {
+        return atob(base64Value);
+    }
+    throw new Error('Base64 decoder unavailable in this runtime');
+}
+
 function toBase64Url(bytes) {
     const array = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     let binary = '';
     for (let index = 0; index < array.length; index += 1) {
         binary += String.fromCharCode(array[index]);
     }
-    return Buffer.from(binary, 'binary').toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+    return toBase64(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 function fromBase64Url(value) {
     const normalized = String(value).replace(/-/g, '+').replace(/_/g, '/');
     const padded = normalized + '==='.slice((normalized.length + 3) % 4);
-    return Uint8Array.from(Buffer.from(padded, 'base64'));
+    const binary = fromBase64(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+        bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
 }
 
 async function signPayload(payloadText) {
-    const key = await crypto.subtle.importKey(
+    if (!globalThis.crypto?.subtle) {
+        throw new Error('Web Crypto subtle API is unavailable in this runtime');
+    }
+
+    const key = await globalThis.crypto.subtle.importKey(
         'raw',
         encoder.encode(getAuthSecret()),
         { name: 'HMAC', hash: 'SHA-256' },
         false,
         ['sign'],
     );
-    const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(payloadText));
+    const signature = await globalThis.crypto.subtle.sign('HMAC', key, encoder.encode(payloadText));
     return toBase64Url(signature);
 }
 
