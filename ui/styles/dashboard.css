@@ -646,6 +646,26 @@ a {
     height: 42px;
 }
 
+.accounts-panel {
+    margin-top: 18px;
+}
+
+.accounts-toolbar {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+    align-items: end;
+}
+
+.accounts-table-header {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr) 1.1fr;
+}
+
+.accounts-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr) 1.1fr;
+    align-items: center;
+}
+
 .users-table {
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -938,7 +958,15 @@ a {
         grid-template-columns: 1fr;
     }
 
+    .accounts-toolbar {
+        grid-template-columns: 1fr;
+    }
+
     .users-row {
+        grid-template-columns: 1fr;
+    }
+
+    .accounts-row {
         grid-template-columns: 1fr;
     }
 
