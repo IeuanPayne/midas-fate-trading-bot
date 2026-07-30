@@ -83,6 +83,14 @@ function maskConfigValue(key, value) {
     return String(value);
 }
 
+function capitalizeFirstLetter(value) {
+    const text = String(value || '').trim();
+    if (!text) {
+        return '';
+    }
+    return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
 export default function Home() {
     const [statusMessage, setStatusMessage] = useState('');
     const [lastUpdated, setLastUpdated] = useState(null);
@@ -142,7 +150,7 @@ export default function Home() {
     }, []);
 
     const isAdmin = viewer.role === 'admin';
-    const welcomeName = viewer.username || (isAdmin ? 'Admin' : 'Trader');
+    const welcomeName = capitalizeFirstLetter(viewer.username || (isAdmin ? 'Admin' : 'Trader'));
 
     const navItems = useMemo(() => {
         return NAV_ITEMS.filter((item) => item.id !== 'users' || isAdmin);
