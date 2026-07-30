@@ -404,6 +404,87 @@ export function readRuntimeConfigSnapshot(dbPath) {
     return readRuntimeState(dbPath, 'ui_config');
 }
 
+export function readPythonRuntimeConfig(envPath) {
+    const projectRoot = getProjectRoot();
+    if (!envPath || !fs.existsSync(envPath)) {
+        return {};
+    }
+
+    const pythonBin = resolvePythonExecutable(projectRoot, parseEnvFile(envPath));
+    const script = `
+import json
+import os
+import sys
+
+from dotenv import load_dotenv
+
+env_path = sys.argv[1]
+if env_path and os.path.exists(env_path):
+    load_dotenv(env_path, override=True)
+
+try:
+    from trading_bot import config as cfg
+except Exception as exc:
+    print(json.dumps({'ok': False, 'error': str(exc)}))
+    sys.exit(0)
+
+keys = [
+    'BINANCE_API_KEY', 'BINANCE_API_SECRET', 'BINANCE_TESTNET', 'ALLOW_LIVE_TRADING',
+    'INITIAL_CAPITAL', 'MAX_PCT_PER_TRADE', 'MAX_CONCURRENT_TRADES', 'MAX_DAILY_LOSS_USDT',
+    'MAX_DRAWDOWN_PCT', 'MAX_CONSECUTIVE_LOSSES', 'MAX_TRADES_PER_DAY',
+    'EMA1_LEN', 'EMA2_LEN', 'EMA3_LEN', 'EMA4_LEN', 'EMA5_LEN',
+    'SESSION', 'LONDON_START', 'LONDON_END', 'NEWYORK_START', 'NEWYORK_END', 'SESSION_TZ_OFFSET',
+    'MAX_SPREAD_PIPS', 'MODELED_SPREAD_PIPS', 'PIP_SIZE', 'MT5_USE_RISK_PCT', 'MT5_RISK_PCT',
+    'MT5_SL_PIPS', 'MT5_TP_PIPS', 'MT5_DYNAMIC_SLTP', 'MT5_ATR_PERIOD', 'MT5_SL_ATR_MULT', 'MT5_TP_ATR_MULT',
+    'MT5_TRAILING_STOP_ENABLED', 'MT5_TRAIL_ACTIVATE_R', 'MT5_TRAIL_ATR_PERIOD', 'MT5_TRAIL_ATR_MULT',
+    'MT5_TRAIL_MIN_STEP_ATR', 'MT5_BREAK_EVEN_ENABLED', 'MT5_BREAK_EVEN_TRIGGER_PIPS', 'MT5_BREAK_EVEN_OFFSET_PIPS',
+    'MT5_STAGED_EXIT_ENABLED', 'MT5_STAGED_BE_TRIGGER_PIPS', 'MT5_STAGED_BE_OFFSET_PIPS', 'MT5_STAGED_TRAIL_PIPS',
+    'MT5_STAGED_TP4_OPEN', 'MT5_SLIPPAGE', 'MT5_AUTO_MAGIC', 'MT5_BASE_MAGIC', 'MT5_ALLOW_MULTIPLE_POSITIONS',
+    'MT5_LOT_PER_500_BALANCE', 'MT5_SIGNAL_DEBUG', 'MT5_SIGNAL_MODEL', 'MT5_RETEST_EXPIRY_BARS', 'MT5_ENTRY_ON_TOUCH',
+    'TV_WEBHOOK_HOST', 'TV_WEBHOOK_PORT', 'TV_WEBHOOK_PATH', 'TV_WEBHOOK_SECRET', 'TV_ALLOWED_SYMBOLS',
+    'TV_ALLOWED_TIMEFRAMES', 'TV_ALLOWED_SOURCE_IPS', 'TV_POSITION_POLICY', 'TV_SYMBOL_OVERRIDES',
+    'ALERTS_ENABLED', 'ALERT_SMS_PROVIDER', 'ALERT_PHONE_TO', 'ALERT_PHONE_FROM', 'TWILIO_ACCOUNT_SID',
+    'TWILIO_AUTH_TOKEN', 'MT5_ENABLED', 'MT5_LOGIN', 'MT5_PASSWORD', 'MT5_SERVER', 'MT5_TERMINAL_PATH',
+    'MT5_ACCOUNT', 'MT5_DEFAULT_ACCOUNT', 'MT5_ACCOUNT_PROFILES', 'MT5_ACCOUNTS', 'MT5_SYMBOL', 'MT5_STATE_FILE',
+]
+
+def normalize(value):
+    if isinstance(value, bool):
+        return 'True' if value else 'False'
+    if isinstance(value, (list, tuple, set)):
+        return ','.join(str(item) for item in value)
+    if isinstance(value, dict):
+        return json.dumps(value, sort_keys=True)
+    if value is None:
+        return ''
+    return str(value)
+
+snapshot = {key: normalize(getattr(cfg, key, '')) for key in keys}
+print(json.dumps(snapshot))
+`;
+
+    try {
+        const output = execFileSync(pythonBin, ['-c', script, envPath], {
+            encoding: 'utf8',
+            cwd: projectRoot,
+            env: {
+                ...process.env,
+                PYTHONPATH: projectRoot,
+            },
+        }).trim();
+        if (!output) {
+            return {};
+        }
+        const parsed = JSON.parse(output);
+        if (!parsed || parsed.ok === false) {
+            return {};
+        }
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
 function resolveStateDbPath(envMap, projectRoot) {
     const raw = envMap.MT5_STATE_FILE || 'mt5_trading_state.db';
     if (path.isAbsolute(raw)) {

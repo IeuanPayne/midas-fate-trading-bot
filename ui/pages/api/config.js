@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { getDeploymentEnvPath, getProjectRoot, parseEnvFile, readRuntimeConfigSnapshot } from '../../lib/serverRuntime';
+import { getDeploymentEnvPath, getProjectRoot, parseEnvFile, readPythonRuntimeConfig, readRuntimeConfigSnapshot } from '../../lib/serverRuntime';
 
 function resolveStateDbPath(envMap, projectRoot) {
     const raw = envMap.MT5_STATE_FILE || 'mt5_trading_state.db';
@@ -21,7 +21,10 @@ export default function handler(req, res) {
 
     if (req.method === 'GET') {
         const values = parseEnvFile(envPath);
-        const runtimeConfig = readRuntimeConfigSnapshot(resolveStateDbPath(values, projectRoot));
+        const pythonRuntimeConfig = readPythonRuntimeConfig(envPath);
+        const runtimeConfig = Object.keys(pythonRuntimeConfig).length > 0
+            ? pythonRuntimeConfig
+            : readRuntimeConfigSnapshot(resolveStateDbPath(values, projectRoot));
         const mergedValues = runtimeConfig && Object.keys(runtimeConfig).length > 0 ? { ...values, ...runtimeConfig } : values;
         res.status(200).json({ values: mergedValues });
         return;
