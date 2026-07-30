@@ -534,6 +534,10 @@ a {
     gap: 14px;
 }
 
+.users-page-card {
+    width: min(1300px, 100%);
+}
+
 .config-page-header {
     display: flex;
     justify-content: space-between;
@@ -631,6 +635,53 @@ a {
     color: var(--text);
 }
 
+.users-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: end;
+}
+
+.users-create-btn {
+    height: 42px;
+}
+
+.users-table {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.users-row {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) 0.9fr 0.9fr 1.1fr;
+    align-items: center;
+}
+
+.users-table-header {
+    align-items: center;
+}
+
+.users-password-cell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+}
+
+.users-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.users-empty-row {
+    grid-template-columns: 1fr;
+}
+
+.users-toast {
+    word-break: break-word;
+}
+
 @keyframes panelIn {
     from {
         opacity: 0;
@@ -718,6 +769,18 @@ a {
 
     .status-metrics,
     .config-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .users-toolbar {
+        grid-template-columns: 1fr;
+    }
+
+    .users-row {
+        grid-template-columns: 1fr;
+    }
+
+    .users-password-cell {
         grid-template-columns: 1fr;
     }
 

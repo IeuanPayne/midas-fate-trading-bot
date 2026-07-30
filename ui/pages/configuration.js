@@ -121,6 +121,7 @@ export default function ConfigurationPage() {
                     </div>
                     <div className="status-actions">
                         <a href="/" className="btn-outline">Back to Dashboard</a>
+                        <a href="/users" className="btn-outline">Manage Users</a>
                         <button className="btn-gold" onClick={saveChanges}>Save All</button>
                     </div>
                 </header>

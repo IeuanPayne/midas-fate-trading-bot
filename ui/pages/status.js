@@ -58,6 +58,7 @@ export default function StatusPage() {
                 <div className="status-actions">
                     <button className="btn-gold" onClick={load}>Refresh Status</button>
                     <a href="/" className="btn-outline">Back to Dashboard</a>
+                    <a href="/users" className="btn-outline">Manage Users</a>
                 </div>
             </section>
         </main>

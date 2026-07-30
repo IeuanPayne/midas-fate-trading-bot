@@ -10,6 +10,7 @@ const NAV_ITEMS = [
     { id: 'alerts', label: 'Alerts', tag: 'AL', href: '/configuration' },
     { id: 'backups', label: 'Backups', tag: 'BK', href: '/configuration' },
     { id: 'settings', label: 'Settings', tag: 'SG', href: '/configuration' },
+    { id: 'users', label: 'Users', tag: 'US', href: '/users' },
 ];
 
 const SUMMARY_FIELDS = [
@@ -323,6 +324,7 @@ export default function Home() {
                         <button className="action-btn" onClick={backupSnapshot}>Create Backup</button>
                         <a className="action-btn" href="/status">Open Status Page</a>
                         <a className="action-btn" href="/configuration">Open Config Center</a>
+                        <a className="action-btn" href="/users">Open User Management</a>
                     </article>
                 </section>
 

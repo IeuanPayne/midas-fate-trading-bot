@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-const PROTECTED_PATHS = ['/', '/status'];
+const PROTECTED_PATHS = ['/', '/status', '/users', '/api/users'];
 
 function unauthorized() {
     const response = new NextResponse('Unauthorized: Midas Fate Admin', { status: 401 });
