@@ -503,9 +503,14 @@ function asBool(value) {
 }
 
 function resolvePythonExecutable(projectRoot, envMap) {
+    const windowsUserPythonExe = process.platform === 'win32'
+        ? path.join('C:\\Users\\Administrator\\AppData\\Local\\Programs\\Python\\Python314', 'python.exe')
+        : null;
+
     const candidates = [
         envMap.MT5_PYTHON_PATH,
         envMap.PYTHON_PATH,
+        windowsUserPythonExe,
         path.join(projectRoot, '.venv', 'Scripts', 'python.exe'),
         path.join(projectRoot, '.venv', 'bin', 'python3'),
         path.join(projectRoot, '.venv', 'bin', 'python'),
