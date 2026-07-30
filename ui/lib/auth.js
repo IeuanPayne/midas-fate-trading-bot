@@ -1,0 +1,134 @@
+const SESSION_COOKIE = 'mf_session';
+const SESSION_TTL_SECONDS = 60 * 60 * 12;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function getAuthSecret() {
+    return process.env.UI_AUTH_SECRET || process.env.ADMIN_PASSWORD || 'midas-fate-ui-secret';
+}
+
+function isSecureCookie() {
+    return process.env.NODE_ENV === 'production';
+}
+
+function toBase64Url(bytes) {
+    const array = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let binary = '';
+    for (let index = 0; index < array.length; index += 1) {
+        binary += String.fromCharCode(array[index]);
+    }
+    return Buffer.from(binary, 'binary').toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function fromBase64Url(value) {
+    const normalized = String(value).replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '==='.slice((normalized.length + 3) % 4);
+    return Uint8Array.from(Buffer.from(padded, 'base64'));
+}
+
+async function signPayload(payloadText) {
+    const key = await crypto.subtle.importKey(
+        'raw',
+        encoder.encode(getAuthSecret()),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign'],
+    );
+    const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(payloadText));
+    return toBase64Url(signature);
+}
+
+function cookieParts(name, value, maxAge) {
+    const parts = [`${name}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
+    if (isSecureCookie()) {
+        parts.push('Secure');
+    }
+    return parts;
+}
+
+export function buildSessionCookie(token) {
+    return cookieParts(SESSION_COOKIE, token, SESSION_TTL_SECONDS).join('; ');
+}
+
+export function clearSessionCookie() {
+    return cookieParts(SESSION_COOKIE, '', 0).join('; ');
+}
+
+export async function createSessionToken(session) {
+    const payload = {
+        username: String(session.username || '').trim(),
+        role: session.role === 'admin' ? 'admin' : 'user',
+        exp: Date.now() + (SESSION_TTL_SECONDS * 1000),
+    };
+    const encodedPayload = toBase64Url(encoder.encode(JSON.stringify(payload)));
+    const signature = await signPayload(encodedPayload);
+    return `${encodedPayload}.${signature}`;
+}
+
+export async function verifySessionToken(token) {
+    const text = String(token || '').trim();
+    if (!text || !text.includes('.')) {
+        return null;
+    }
+
+    const [encodedPayload, signature] = text.split('.');
+    if (!encodedPayload || !signature) {
+        return null;
+    }
+
+    const expectedSignature = await signPayload(encodedPayload);
+    if (expectedSignature !== signature) {
+        return null;
+    }
+
+    try {
+        const payload = JSON.parse(decoder.decode(fromBase64Url(encodedPayload)));
+        if (!payload || typeof payload !== 'object') {
+            return null;
+        }
+        if (typeof payload.username !== 'string' || !payload.username.trim()) {
+            return null;
+        }
+        if (typeof payload.exp !== 'number' || payload.exp < Date.now()) {
+            return null;
+        }
+        return {
+            username: payload.username.trim(),
+            role: payload.role === 'admin' ? 'admin' : 'user',
+            exp: payload.exp,
+        };
+    } catch {
+        return null;
+    }
+}
+
+export function readSessionCookie(request) {
+    return request.cookies.get(SESSION_COOKIE)?.value || '';
+}
+
+export function isAdminCredentials(username, password) {
+    const expectedUser = process.env.ADMIN_USERNAME || 'admin';
+    const expectedPass = process.env.ADMIN_PASSWORD || 'changeme';
+    return String(username || '').trim() === expectedUser && String(password || '') === expectedPass;
+}
+
+export async function authenticateUserCredentials(username, password) {
+    if (isAdminCredentials(username, password)) {
+        return { username: String(username || '').trim(), role: 'admin' };
+    }
+
+    const normalizedUsername = String(username || '').trim();
+    const normalizedPassword = String(password || '');
+    if (!normalizedUsername || !normalizedPassword) {
+        return null;
+    }
+
+    const { loadUsers } = await import('./userStore.js');
+    const users = loadUsers();
+    const loadedUser = users.find((entry) => entry.username.toLowerCase() === normalizedUsername.toLowerCase());
+    if (!loadedUser || loadedUser.password !== normalizedPassword) {
+        return null;
+    }
+
+    return { username: loadedUser.username, role: 'user' };
+}

@@ -1,37 +1,63 @@
 import { NextResponse } from 'next/server';
 
-const PROTECTED_PATHS = ['/', '/status', '/users', '/api/users'];
+import { readSessionCookie, verifySessionToken } from './lib/auth.js';
 
-function unauthorized() {
-    const response = new NextResponse('Unauthorized: Midas Fate Admin', { status: 401 });
-    response.headers.set('WWW-Authenticate', 'Basic realm="Midas Fate Admin"');
-    return response;
+const PUBLIC_PATHS = new Set(['/login', '/api/login', '/api/logout']);
+const PROTECTED_PAGE_PATHS = new Set(['/', '/status', '/configuration', '/users']);
+
+async function getSession(request) {
+    const token = readSessionCookie(request);
+    if (!token) {
+        return null;
+    }
+
+    return verifySessionToken(token);
 }
 
-export function middleware(request) {
+function apiUnauthenticated() {
+    return NextResponse.json({ message: 'Authentication required.' }, { status: 401 });
+}
+
+function pageRedirect(request, pathname) {
+    const url = new URL('/login', request.url);
+    url.searchParams.set('next', pathname);
+    return NextResponse.redirect(url);
+}
+
+function apiForbidden(message) {
+    return NextResponse.json({ message }, { status: 403 });
+}
+
+export async function middleware(request) {
     const { pathname } = request.nextUrl;
-    if (!PROTECTED_PATHS.includes(pathname)) {
+
+    if (pathname.startsWith('/_next/') || pathname.startsWith('/images/') || pathname === '/favicon.ico') {
         return NextResponse.next();
     }
 
-    const authHeader = request.headers.get('authorization');
-    if (!authHeader) {
-        return unauthorized();
-    }
-
-    const [scheme, encoded] = authHeader.split(' ');
-    if (scheme !== 'Basic' || !encoded) {
-        return unauthorized();
-    }
-
-    const decoded = Buffer.from(encoded, 'base64').toString('utf8');
-    const [username, password] = decoded.split(':');
-    const expectedUser = process.env.ADMIN_USERNAME || 'admin';
-    const expectedPass = process.env.ADMIN_PASSWORD || 'changeme';
-
-    if (username === expectedUser && password === expectedPass) {
+    if (PUBLIC_PATHS.has(pathname)) {
         return NextResponse.next();
     }
 
-    return unauthorized();
+    const isProtectedApi = pathname.startsWith('/api/');
+    const isProtectedPage = PROTECTED_PAGE_PATHS.has(pathname);
+
+    if (!isProtectedApi && !isProtectedPage) {
+        return NextResponse.next();
+    }
+
+    const session = await getSession(request);
+    if (!session) {
+        return isProtectedApi ? apiUnauthenticated() : pageRedirect(request, pathname);
+    }
+
+    if ((pathname === '/users' || pathname === '/api/users') && session.role !== 'admin') {
+        return isProtectedApi ? apiForbidden('Admin access required.') : pageRedirect(request, '/login');
+    }
+
+    return NextResponse.next();
 }
+
+export const config = {
+    matcher: ['/', '/status', '/configuration', '/users', '/login', '/api/:path*'],
+};

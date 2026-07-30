@@ -123,6 +123,15 @@ export default function ConfigurationPage() {
                         <a href="/" className="btn-outline">Back to Dashboard</a>
                         <a href="/users" className="btn-outline">Manage Users</a>
                         <button className="btn-gold" onClick={saveChanges}>Save All</button>
+                        <button
+                            className="btn-outline"
+                            onClick={async () => {
+                                await fetch('/api/logout', { method: 'POST' });
+                                window.location.href = '/login';
+                            }}
+                        >
+                            Logout
+                        </button>
                     </div>
                 </header>
 

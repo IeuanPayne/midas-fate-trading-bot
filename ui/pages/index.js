@@ -220,6 +220,15 @@ export default function Home() {
                     <div className="topbar-actions">
                         <span className="muted">Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '--:--:--'}</span>
                         <button className="btn-gold" onClick={restartBot}>Restart Bot</button>
+                        <button
+                            className="btn-outline"
+                            onClick={async () => {
+                                await fetch('/api/logout', { method: 'POST' });
+                                window.location.href = '/login';
+                            }}
+                        >
+                            Logout
+                        </button>
                     </div>
                 </header>
 

@@ -161,6 +161,15 @@ export default function UsersPage() {
                     <div className="status-actions">
                         <a href="/" className="btn-outline">Back to Dashboard</a>
                         <a href="/configuration" className="btn-outline">Open Configuration</a>
+                        <button
+                            className="btn-outline"
+                            onClick={async () => {
+                                await fetch('/api/logout', { method: 'POST' });
+                                window.location.href = '/login';
+                            }}
+                        >
+                            Logout
+                        </button>
                     </div>
                 </header>
 
