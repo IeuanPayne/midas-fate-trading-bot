@@ -406,11 +406,8 @@ export function readRuntimeConfigSnapshot(dbPath) {
 
 export function readPythonRuntimeConfig(envPath) {
     const projectRoot = getProjectRoot();
-    if (!envPath || !fs.existsSync(envPath)) {
-        return {};
-    }
-
-    const pythonBin = resolvePythonExecutable(projectRoot, parseEnvFile(envPath));
+    const envMap = envPath && fs.existsSync(envPath) ? parseEnvFile(envPath) : {};
+    const pythonBin = resolvePythonExecutable(projectRoot, envMap);
     const script = `
 import json
 import os
