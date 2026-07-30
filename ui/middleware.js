@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { readSessionCookie, verifySessionToken } from './lib/auth.js';
 
 const PUBLIC_PATHS = new Set(['/login', '/api/login', '/api/logout']);
-const PROTECTED_PAGE_PATHS = new Set(['/', '/status', '/configuration', '/users']);
+const PROTECTED_PAGE_PATHS = new Set(['/', '/status', '/positions', '/configuration', '/users']);
 
 async function getSession(request) {
     const token = readSessionCookie(request);
@@ -59,5 +59,5 @@ export async function middleware(request) {
 }
 
 export const config = {
-    matcher: ['/', '/status', '/configuration', '/users', '/login', '/api/:path*'],
+    matcher: ['/', '/status', '/positions', '/configuration', '/users', '/login', '/api/:path*'],
 };

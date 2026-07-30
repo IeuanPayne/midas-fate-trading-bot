@@ -702,6 +702,71 @@ a {
     word-break: break-word;
 }
 
+.positions-page-card {
+    width: min(1400px, 100%);
+}
+
+.positions-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.positions-panel {
+    margin-bottom: 12px;
+}
+
+.positions-filters-panel {
+    margin-bottom: 12px;
+}
+
+.positions-filters-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 12px;
+    align-items: end;
+}
+
+.positions-reset-btn {
+    height: 42px;
+}
+
+.positions-table {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.positions-table-header,
+.positions-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+}
+
+.closed-positions-table-header,
+.closed-positions-row {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.2fr);
+}
+
+.positions-pagination {
+    margin-top: 10px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.positions-sort-controls {
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+    flex-wrap: wrap;
+}
+
+.inline-field {
+    min-width: 160px;
+}
+
 .login-shell {
     min-height: 100vh;
     display: grid;
@@ -818,6 +883,18 @@ a {
 
     .overview-grid {
         grid-template-columns: 1fr;
+    }
+
+    .positions-summary-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .positions-filters-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .positions-sort-controls {
+        width: 100%;
     }
 }
 
@@ -964,6 +1041,25 @@ a {
 
     .users-row {
         grid-template-columns: 1fr;
+    }
+
+    .positions-row,
+    .closed-positions-row {
+        grid-template-columns: 1fr;
+    }
+
+    .positions-filters-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .positions-pagination {
+        justify-content: stretch;
+        display: grid;
+        grid-template-columns: 1fr;
+    }
+
+    .inline-field {
+        min-width: 0;
     }
 
     .accounts-row {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 const NAV_ITEMS = [
     { id: 'dashboard', label: 'Dashboard', tag: 'DB', href: '/' },
+    { id: 'positions', label: 'Positions', tag: 'PS', href: '/positions' },
     { id: 'configuration', label: 'Configuration', tag: 'CF', href: '/configuration' },
     { id: 'risk', label: 'Risk Management', tag: 'RK', href: '/configuration' },
     { id: 'strategies', label: 'Strategies', tag: 'ST', href: '/configuration' },

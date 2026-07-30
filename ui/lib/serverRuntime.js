@@ -502,7 +502,7 @@ function asBool(value) {
     return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
 }
 
-function resolvePythonExecutable(projectRoot, envMap) {
+export function resolvePythonExecutable(projectRoot, envMap) {
     const windowsUserPythonExe = process.platform === 'win32'
         ? path.join('C:\\Users\\Administrator\\AppData\\Local\\Programs\\Python\\Python314', 'python.exe')
         : null;
