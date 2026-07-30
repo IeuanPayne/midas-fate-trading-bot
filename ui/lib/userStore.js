@@ -1,41 +1,149 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import Database from 'better-sqlite3';
 
 import { getProjectRoot } from './serverRuntime.js';
 
+const DB_FILENAME = 'ui-users.db';
+const LEGACY_JSON_FILENAME = 'ui-users.json';
+let dbInstance = null;
+
 export function getUserStorePath() {
-    return path.join(getProjectRoot(), 'deployment', 'env', 'ui-users.json');
+    return path.join(getProjectRoot(), 'deployment', 'env', DB_FILENAME);
+}
+
+function getLegacyStorePath() {
+    return path.join(getProjectRoot(), 'deployment', 'env', LEGACY_JSON_FILENAME);
 }
 
 function ensureStoreDir(filePath) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
 }
 
-function readStore() {
-    const filePath = getUserStorePath();
+function getEncryptionSecret() {
+    return process.env.UI_USERS_ENCRYPTION_KEY || process.env.UI_AUTH_SECRET || 'midas-fate-ui-users-secret';
+}
+
+function getEncryptionKey() {
+    return crypto.createHash('sha256').update(getEncryptionSecret(), 'utf8').digest();
+}
+
+function encryptPassword(password) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', getEncryptionKey(), iv);
+    const ciphertext = Buffer.concat([cipher.update(String(password || ''), 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `${iv.toString('base64')}.${tag.toString('base64')}.${ciphertext.toString('base64')}`;
+}
+
+function decryptPassword(serialized) {
+    const text = String(serialized || '');
+    const parts = text.split('.');
+    if (parts.length !== 3) {
+        throw new Error('invalid encrypted password format');
+    }
+
+    const [ivBase64, tagBase64, ciphertextBase64] = parts;
+    const decipher = crypto.createDecipheriv(
+        'aes-256-gcm',
+        getEncryptionKey(),
+        Buffer.from(ivBase64, 'base64'),
+    );
+    decipher.setAuthTag(Buffer.from(tagBase64, 'base64'));
+    const plaintext = Buffer.concat([
+        decipher.update(Buffer.from(ciphertextBase64, 'base64')),
+        decipher.final(),
+    ]);
+    return plaintext.toString('utf8');
+}
+
+function normalizeLegacyUsers(rawUsers) {
+    const users = Array.isArray(rawUsers) ? rawUsers : [];
+    return users
+        .filter((user) => user && typeof user === 'object' && normalizeUsername(user.username))
+        .map((user) => ({
+            username: normalizeUsername(user.username),
+            password: String(user.password || ''),
+            createdAt: String(user.createdAt || ''),
+            updatedAt: String(user.updatedAt || ''),
+        }));
+}
+
+function readLegacyUsers() {
+    const filePath = getLegacyStorePath();
     if (!fs.existsSync(filePath)) {
-        return { users: [] };
+        return [];
     }
 
     try {
         const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
         if (Array.isArray(parsed)) {
-            return { users: parsed };
+            return normalizeLegacyUsers(parsed);
         }
         if (parsed && Array.isArray(parsed.users)) {
-            return { users: parsed.users };
+            return normalizeLegacyUsers(parsed.users);
         }
-        return { users: [] };
+        return [];
     } catch {
-        return { users: [] };
+        return [];
     }
 }
 
-function writeStore(users) {
+function initializeSchema(db) {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS users (
+            username TEXT PRIMARY KEY COLLATE NOCASE,
+            password_enc TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+    `);
+}
+
+function migrateLegacyJsonIfNeeded(db) {
+    const row = db.prepare('SELECT COUNT(*) AS count FROM users').get();
+    if ((row?.count || 0) > 0) {
+        return;
+    }
+
+    const legacyUsers = readLegacyUsers();
+    if (legacyUsers.length === 0) {
+        return;
+    }
+
+    const insert = db.prepare(
+        'INSERT INTO users (username, password_enc, created_at, updated_at) VALUES (?, ?, ?, ?)',
+    );
+    const now = new Date().toISOString();
+    const transaction = db.transaction((users) => {
+        users.forEach((user) => {
+            const createdAt = user.createdAt || now;
+            const updatedAt = user.updatedAt || createdAt;
+            insert.run(
+                user.username,
+                encryptPassword(user.password),
+                createdAt,
+                updatedAt,
+            );
+        });
+    });
+
+    transaction(legacyUsers);
+}
+
+function getDb() {
+    if (dbInstance) {
+        return dbInstance;
+    }
+
     const filePath = getUserStorePath();
     ensureStoreDir(filePath);
-    fs.writeFileSync(filePath, `${JSON.stringify({ users }, null, 2)}\n`, 'utf8');
+    const db = new Database(filePath);
+    initializeSchema(db);
+    migrateLegacyJsonIfNeeded(db);
+    dbInstance = db;
+    return dbInstance;
 }
 
 export function normalizeUsername(value) {
@@ -53,26 +161,44 @@ export function generatePassword(length = 16) {
 }
 
 export function loadUsers() {
-    return readStore().users
-        .filter((user) => user && typeof user === 'object' && normalizeUsername(user.username))
-        .map((user) => ({
-            username: normalizeUsername(user.username),
-            password: String(user.password || ''),
-            createdAt: String(user.createdAt || ''),
-            updatedAt: String(user.updatedAt || ''),
+    const db = getDb();
+    const rows = db.prepare('SELECT username, password_enc, created_at, updated_at FROM users ORDER BY username COLLATE NOCASE').all();
+
+    return rows
+        .map((row) => ({
+            username: normalizeUsername(row.username),
+            password: decryptPassword(row.password_enc),
+            createdAt: String(row.created_at || ''),
+            updatedAt: String(row.updated_at || ''),
         }))
         .sort((left, right) => left.username.localeCompare(right.username));
 }
 
 export function saveUsers(users) {
-    writeStore(
-        users.map((user) => ({
-            username: normalizeUsername(user.username),
-            password: String(user.password || ''),
-            createdAt: String(user.createdAt || ''),
-            updatedAt: String(user.updatedAt || ''),
-        })),
-    );
+    const db = getDb();
+    const clear = db.prepare('DELETE FROM users');
+    const insert = db.prepare('INSERT INTO users (username, password_enc, created_at, updated_at) VALUES (?, ?, ?, ?)');
+    const now = new Date().toISOString();
+
+    const transaction = db.transaction((items) => {
+        clear.run();
+        items.forEach((user) => {
+            const username = normalizeUsername(user.username);
+            if (!username) {
+                return;
+            }
+            const createdAt = String(user.createdAt || now);
+            const updatedAt = String(user.updatedAt || createdAt);
+            insert.run(
+                username,
+                encryptPassword(String(user.password || '')),
+                createdAt,
+                updatedAt,
+            );
+        });
+    });
+
+    transaction(users || []);
 }
 
 export function createUser(username, password = '') {

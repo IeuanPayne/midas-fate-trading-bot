@@ -1,4 +1,5 @@
-import { authenticateUserCredentials, buildSessionCookie, createSessionToken, shouldUseSecureCookie } from '../../lib/auth.js';
+import { buildSessionCookie, createSessionToken, shouldUseSecureCookie } from '../../lib/auth.js';
+import { authenticateUserCredentials } from '../../lib/authServer.js';
 
 export default async function handler(req, res) {
     if (req.method !== 'POST') {
