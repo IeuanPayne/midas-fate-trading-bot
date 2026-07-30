@@ -10,4 +10,6 @@ test('ignores shell wrapper commands that only mention the bot module', () => {
 test('matches real python module invocations for the bot', () => {
     assert.equal(isBotProcessCommand('/Users/me/.venv/bin/python3 -m trading_bot.bot --mode tv-webhook'), true);
     assert.equal(isBotProcessCommand('python -m trading_bot.bot --mode mt5'), true);
+    assert.equal(isBotProcessCommand('PYTHONPATH=/repo .venv/bin/python3 -m trading_bot.bot --mode mt5'), true);
+    assert.equal(isBotProcessCommand('env PYTHONPATH=/repo python3 -m trading_bot.bot --mode tv-webhook'), true);
 });

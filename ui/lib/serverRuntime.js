@@ -54,7 +54,18 @@ export function isBotProcessCommand(command) {
         return false;
     }
 
-    const leadingToken = normalized.split(/\s+/)[0];
+    const tokens = normalized.split(/\s+/).filter(Boolean);
+    let cursor = 0;
+
+    // Skip a leading `env` and inline env assignments (for commands like `PYTHONPATH=... python -m ...`).
+    if (tokens[cursor] && tokens[cursor].toLowerCase() === 'env') {
+        cursor += 1;
+    }
+    while (tokens[cursor] && /^[A-Za-z_][A-Za-z0-9_]*=.*/.test(tokens[cursor])) {
+        cursor += 1;
+    }
+
+    const leadingToken = tokens[cursor] || '';
     const looksLikePythonInterpreter = /(?:^|[\\/])(python|python3|py)(?:\d+(?:\.\d+)?)?(?:\.exe)?$/i.test(leadingToken);
     if (!looksLikePythonInterpreter) {
         return false;
