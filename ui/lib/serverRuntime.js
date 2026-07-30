@@ -361,6 +361,141 @@ function toNumber(value, fallback = 0) {
     return Number.isFinite(num) ? num : fallback;
 }
 
+function asBool(value) {
+    if (typeof value !== 'string') {
+        return false;
+    }
+    return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+}
+
+function resolvePythonExecutable(projectRoot, envMap) {
+    const candidates = [
+        envMap.MT5_PYTHON_PATH,
+        envMap.PYTHON_PATH,
+        path.join(projectRoot, '.venv', 'Scripts', 'python.exe'),
+        path.join(projectRoot, '.venv', 'bin', 'python3'),
+        path.join(projectRoot, '.venv', 'bin', 'python'),
+        'python',
+    ].filter(Boolean);
+
+    for (const candidate of candidates) {
+        const normalized = String(candidate).trim();
+        if (!normalized) {
+            continue;
+        }
+
+        const looksLikePath = normalized.includes(path.sep) || /[\\/]/.test(normalized) || normalized.endsWith('.exe');
+        if (!looksLikePath) {
+            return normalized;
+        }
+
+        const absolute = path.isAbsolute(normalized) ? normalized : path.join(projectRoot, normalized);
+        if (fs.existsSync(absolute)) {
+            return absolute;
+        }
+    }
+
+    return 'python';
+}
+
+function readLiveMt5AccountStats(envMap, projectRoot) {
+    const mt5Enabled = asBool(envMap.MT5_ENABLED || process.env.MT5_ENABLED || 'false');
+    const login = envMap.MT5_LOGIN || process.env.MT5_LOGIN;
+    const password = envMap.MT5_PASSWORD || process.env.MT5_PASSWORD;
+    const server = envMap.MT5_SERVER || process.env.MT5_SERVER;
+
+    if (!mt5Enabled || !login || !password || !server) {
+        return null;
+    }
+
+    const pythonBin = resolvePythonExecutable(projectRoot, envMap);
+    const script = `
+import json
+import os
+import sys
+
+try:
+    import MetaTrader5 as mt5
+except Exception:
+    print(json.dumps({'ok': False, 'error': 'mt5_import_failed'}))
+    sys.exit(0)
+
+login_raw = os.getenv('MT5_LOGIN', '').strip()
+password = os.getenv('MT5_PASSWORD', '')
+server = os.getenv('MT5_SERVER', '').strip()
+terminal_path = os.getenv('MT5_TERMINAL_PATH', '').strip()
+
+if not login_raw or not password or not server:
+    print(json.dumps({'ok': False, 'error': 'mt5_missing_credentials'}))
+    sys.exit(0)
+
+try:
+    login = int(login_raw)
+except ValueError:
+    print(json.dumps({'ok': False, 'error': 'mt5_invalid_login'}))
+    sys.exit(0)
+
+initialize_ok = mt5.initialize(path=terminal_path) if terminal_path else mt5.initialize()
+if not initialize_ok:
+    print(json.dumps({'ok': False, 'error': 'mt5_initialize_failed'}))
+    sys.exit(0)
+
+try:
+    login_ok = mt5.login(login, password=password, server=server)
+    if not login_ok:
+        print(json.dumps({'ok': False, 'error': 'mt5_login_failed'}))
+        sys.exit(0)
+
+    info = mt5.account_info()
+    positions = mt5.positions_get() or []
+
+    balance = float(getattr(info, 'balance', 0.0) or 0.0) if info is not None else 0.0
+    open_positions = len(positions)
+    total_volume = 0.0
+    for pos in positions:
+        total_volume += abs(float(getattr(pos, 'volume', 0.0) or 0.0))
+
+    print(json.dumps({
+        'ok': True,
+        'accountBalanceUsd': balance,
+        'openPositions': open_positions,
+        'totalVolume': total_volume,
+    }))
+finally:
+    mt5.shutdown()
+`;
+
+    try {
+        const output = execFileSync(pythonBin, ['-c', script], {
+            encoding: 'utf8',
+            env: {
+                ...process.env,
+                MT5_LOGIN: String(login),
+                MT5_PASSWORD: String(password),
+                MT5_SERVER: String(server),
+                MT5_TERMINAL_PATH: String(envMap.MT5_TERMINAL_PATH || process.env.MT5_TERMINAL_PATH || ''),
+            },
+        }).trim();
+
+        if (!output) {
+            return null;
+        }
+
+        const parsed = JSON.parse(output);
+        if (!parsed || parsed.ok !== true) {
+            return null;
+        }
+
+        return {
+            accountBalanceUsd: toNumber(parsed.accountBalanceUsd, 0),
+            openPositions: toNumber(parsed.openPositions, 0),
+            totalVolume: toNumber(parsed.totalVolume, 0),
+        };
+    } catch {
+        return null;
+    }
+}
+
 export function buildRuntimeSnapshot() {
     const projectRoot = getProjectRoot();
     const envPath = getDeploymentEnvPath();
@@ -371,11 +506,16 @@ export function buildRuntimeSnapshot() {
     const metrics = readJsonFile(metricsPath);
     const stateDbPath = resolveStateDbPath(envMap, projectRoot);
     const stateStats = readStateStats(stateDbPath);
+    const liveMt5 = readLiveMt5AccountStats(envMap, projectRoot);
 
-    const accountBalanceUsd = toNumber(metrics.accountBalanceUsd, toNumber(envMap.DASHBOARD_BALANCE_USD, 0));
+    const accountBalanceUsd = liveMt5
+        ? toNumber(liveMt5.accountBalanceUsd, toNumber(metrics.accountBalanceUsd, toNumber(envMap.DASHBOARD_BALANCE_USD, 0)))
+        : toNumber(metrics.accountBalanceUsd, toNumber(envMap.DASHBOARD_BALANCE_USD, 0));
     const pnlTodayUsd = toNumber(metrics.pnlTodayUsd, toNumber(envMap.DASHBOARD_PNL_TODAY_USD, 0));
     const pnlTodayPct = toNumber(metrics.pnlTodayPct, toNumber(envMap.DASHBOARD_PNL_TODAY_PCT, 0));
     const exposurePct = toNumber(metrics.exposurePct, toNumber(envMap.DASHBOARD_EXPOSURE_PCT, 0));
+    const openPositions = liveMt5 ? toNumber(liveMt5.openPositions, stateStats.openPositions) : stateStats.openPositions;
+    const totalVolume = liveMt5 ? toNumber(liveMt5.totalVolume, stateStats.totalVolume) : stateStats.totalVolume;
 
     return {
         ...processState,
@@ -384,8 +524,8 @@ export function buildRuntimeSnapshot() {
         pnlTodayUsd,
         pnlTodayPct,
         exposurePct,
-        openPositions: stateStats.openPositions,
-        totalVolume: stateStats.totalVolume,
+        openPositions,
+        totalVolume,
         botName: envMap.DASHBOARD_BOT_NAME || 'Trading Bot',
         environment: envMap.DASHBOARD_ENVIRONMENT || 'Live',
         exchange: envMap.DASHBOARD_EXCHANGE || 'MT5',
