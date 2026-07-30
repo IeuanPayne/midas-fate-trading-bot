@@ -134,6 +134,17 @@ def _build_mt5_account_plan(args: argparse.Namespace) -> list[dict[str, object]]
     return config.resolve_mt5_accounts(requested_accounts)
 
 
+def _account_key(account: dict[str, object]) -> str:
+    explicit = str(account.get("account") or "").strip()
+    if explicit:
+        return explicit
+    login = str(account.get("login") or "").strip()
+    server = str(account.get("server") or "").strip()
+    if login or server:
+        return f"{login}@{server}".strip("@")
+    return "default"
+
+
 def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTradeSettings) -> None:
     allowed_timeframes = [item.strip() for item in str(args.tv_allowed_timeframes).split(",") if item.strip()]
     allowed_source_ips = [item.strip() for item in str(args.tv_allowed_source_ips).split(",") if item.strip()]
@@ -411,61 +422,66 @@ def main():
         )
     elif args.mode == "mt5":
         magic = _effective_magic(args.interval, args.base_magic, args.auto_magic)
-        connector = _build_mt5_connector(args, magic)
-        try:
-            connector.connect()
-            run_mt5_trade(
-                connector=connector,
-                symbol=MT5_SYMBOL or args.symbol,
-                interval=args.interval,
-                limit=args.limit,
-                fast=args.ema1_len,
-                slow=args.ema3_len,
-                ema2=args.ema2_len,
-                ema4=args.ema4_len,
-                ema5=args.ema5_len,
-                session=args.session,
-                london_start=args.london_start,
-                london_end=args.london_end,
-                newyork_start=args.newyork_start,
-                newyork_end=args.newyork_end,
-                session_tz_offset=args.session_tz_offset,
-                max_spread_pips=args.max_spread_pips,
-                pip_size=args.pip_size,
-                order_pct=args.order_pct,
-                use_risk_pct=args.use_risk_pct,
-                risk_pct=args.risk_pct,
-                sl_pips=args.sl_pips,
-                tp_pips=args.tp_pips,
-                dynamic_sltp=args.dynamic_sltp,
-                atr_period=args.atr_period,
-                sl_atr_mult=args.sl_atr_mult,
-                tp_atr_mult=args.tp_atr_mult,
-                trailing_stop=args.trailing_stop,
-                trail_activate_r=args.trail_activate_r,
-                trail_atr_period=args.trail_atr_period,
-                trail_atr_mult=args.trail_atr_mult,
-                trail_min_step_atr=args.trail_min_step_atr,
-                break_even_enabled=args.break_even,
-                break_even_trigger_pips=args.break_even_trigger_pips,
-                break_even_offset_pips=args.break_even_offset_pips,
-                staged_exit_enabled=args.staged_exit,
-                staged_be_trigger_pips=args.staged_be_trigger_pips,
-                staged_be_offset_pips=args.staged_be_offset_pips,
-                staged_trail_pips=args.staged_trail_pips,
-                staged_tp4_open=args.staged_tp4_open,
-                stop_pips=args.stop_pips,
-                magic=magic,
-                allow_multiple_positions=args.allow_multiple_positions,
-                lot_per_500_balance=args.lot_per_500_balance,
-                signal_debug=args.signal_debug,
-                signal_model=args.signal_model,
-                retest_expiry_bars=args.retest_expiry_bars,
-                entry_on_touch=args.entry_on_touch,
-                state_file=args.state_file,
-            )
-        finally:
-            connector.shutdown()
+        accounts = _build_mt5_account_plan(args)
+        for account in accounts:
+            connector = _build_mt5_connector(args, magic, account=account)
+            account_state_file = args.state_file
+            if len(accounts) > 1:
+                account_state_file = f"{args.state_file}.{_account_key(account)}"
+            try:
+                connector.connect()
+                run_mt5_trade(
+                    connector=connector,
+                    symbol=MT5_SYMBOL or args.symbol,
+                    interval=args.interval,
+                    limit=args.limit,
+                    fast=args.ema1_len,
+                    slow=args.ema3_len,
+                    ema2=args.ema2_len,
+                    ema4=args.ema4_len,
+                    ema5=args.ema5_len,
+                    session=args.session,
+                    london_start=args.london_start,
+                    london_end=args.london_end,
+                    newyork_start=args.newyork_start,
+                    newyork_end=args.newyork_end,
+                    session_tz_offset=args.session_tz_offset,
+                    max_spread_pips=args.max_spread_pips,
+                    pip_size=args.pip_size,
+                    order_pct=args.order_pct,
+                    use_risk_pct=args.use_risk_pct,
+                    risk_pct=args.risk_pct,
+                    sl_pips=args.sl_pips,
+                    tp_pips=args.tp_pips,
+                    dynamic_sltp=args.dynamic_sltp,
+                    atr_period=args.atr_period,
+                    sl_atr_mult=args.sl_atr_mult,
+                    tp_atr_mult=args.tp_atr_mult,
+                    trailing_stop=args.trailing_stop,
+                    trail_activate_r=args.trail_activate_r,
+                    trail_atr_period=args.trail_atr_period,
+                    trail_atr_mult=args.trail_atr_mult,
+                    trail_min_step_atr=args.trail_min_step_atr,
+                    break_even_enabled=args.break_even,
+                    break_even_trigger_pips=args.break_even_trigger_pips,
+                    break_even_offset_pips=args.break_even_offset_pips,
+                    staged_exit_enabled=args.staged_exit,
+                    staged_be_trigger_pips=args.staged_be_trigger_pips,
+                    staged_be_offset_pips=args.staged_be_offset_pips,
+                    staged_trail_pips=args.staged_trail_pips,
+                    staged_tp4_open=args.staged_tp4_open,
+                    stop_pips=args.stop_pips,
+                    magic=magic,
+                    allow_multiple_positions=args.allow_multiple_positions,
+                    lot_per_500_balance=args.lot_per_500_balance,
+                    signal_debug=args.signal_debug,
+                    signal_model=args.signal_model,
+                    retest_expiry_bars=args.retest_expiry_bars,
+                    entry_on_touch=args.entry_on_touch,
+                    state_file=account_state_file,
+                )
+            finally:
+                connector.shutdown()
     elif args.mode == "tv-webhook":
         if not args.tv_secret:
             parser.error("tv-webhook mode requires TV_WEBHOOK_SECRET (or --tv-secret)")
@@ -477,11 +493,15 @@ def main():
 
         magic = _effective_magic(args.interval, args.base_magic, args.auto_magic)
 
-        def _connector_factory() -> MT5Connector:
-            accounts = _build_mt5_account_plan(args)
-            if not accounts:
-                return _build_mt5_connector(args, magic, account=None)
-            return _build_mt5_connector(args, magic, account=accounts[0])
+        accounts = _build_mt5_account_plan(args)
+        connector_specs: list[dict[str, object]] = []
+        for account in accounts:
+            account_name = _account_key(account)
+
+            def _connector_factory_for_account(selected_account: dict[str, object] = account) -> MT5Connector:
+                return _build_mt5_connector(args, magic, account=selected_account)
+
+            connector_specs.append({"account_key": account_name, "factory": _connector_factory_for_account})
 
         settings = WebhookTradeSettings(
             state_file=args.state_file,
@@ -524,8 +544,7 @@ def main():
             port=args.tv_port,
             path=args.tv_path,
             secret=args.tv_secret,
-            connector_factory=_connector_factory,
-            connector_factories=[_connector_factory],
+            connector_specs=connector_specs,
             settings=settings,
             allowed_symbols=TV_ALLOWED_SYMBOLS,
             allowed_timeframes=[item.strip() for item in str(args.tv_allowed_timeframes).split(",") if item.strip()],

@@ -99,6 +99,54 @@ def test_bot_main_calls_mt5_mode(monkeypatch):
     assert called["shutdown"] == 1
 
 
+def test_bot_main_calls_mt5_mode_for_each_account(monkeypatch):
+    args = [
+        "trading_bot.bot",
+        "--mode",
+        "mt5",
+        "--interval",
+        "15m",
+    ]
+    monkeypatch.setattr("sys.argv", args)
+
+    monkeypatch.setattr("trading_bot.bot.MT5_SYMBOL", "BTCUSD")
+    monkeypatch.setattr("trading_bot.bot.validate_runtime_args", lambda mode, order_pct, stop_pips: None)
+    monkeypatch.setattr(
+        "trading_bot.bot.config.resolve_mt5_accounts",
+        lambda account_names=None: [
+            {"account": "acc-a", "login": "111", "password": "a", "server": "demo", "terminal_path": None},
+            {"account": "acc-b", "login": "222", "password": "b", "server": "demo", "terminal_path": None},
+        ],
+    )
+
+    called = {"connect": 0, "shutdown": 0, "run": 0, "state_files": []}
+
+    class FakeConnector:
+        def __init__(self, login: int):
+            self.login = login
+
+        def connect(self):
+            called["connect"] += 1
+
+        def shutdown(self):
+            called["shutdown"] += 1
+
+    monkeypatch.setattr("trading_bot.bot.MT5Connector", lambda **kwargs: FakeConnector(kwargs["login"]))
+
+    def fake_run_mt5_trade(**kwargs):
+        called["run"] += 1
+        called["state_files"].append(kwargs["state_file"])
+
+    monkeypatch.setattr("trading_bot.bot.run_mt5_trade", fake_run_mt5_trade)
+    main()
+
+    assert called["connect"] == 2
+    assert called["run"] == 2
+    assert called["shutdown"] == 2
+    assert any(state_file.endswith(".acc-a") for state_file in called["state_files"])
+    assert any(state_file.endswith(".acc-b") for state_file in called["state_files"])
+
+
 def test_bot_main_backtest_smoke_runs_real_backtest(monkeypatch):
     args = ["trading_bot.bot", "--mode", "backtest", "--symbol", "BTCUSDT", "--interval", "15m", "--limit", "10"]
     monkeypatch.setattr("sys.argv", args)
@@ -356,3 +404,36 @@ def test_bot_main_tv_webhook_passes_symbol_overrides(monkeypatch):
     assert "XAUUSD" in overrides
     assert "EURAUD" in overrides
     assert overrides["EURAUD"]["sl_pips"] == 25
+
+
+def test_bot_main_tv_webhook_passes_multi_account_connector_specs(monkeypatch):
+    args = [
+        "trading_bot.bot",
+        "--mode",
+        "tv-webhook",
+        "--tv-secret",
+        "test-secret",
+    ]
+    monkeypatch.setattr("sys.argv", args)
+
+    monkeypatch.setattr("trading_bot.bot.validate_runtime_args", lambda mode, order_pct, stop_pips: None)
+    monkeypatch.setattr(
+        "trading_bot.bot.config.resolve_mt5_accounts",
+        lambda account_names=None: [
+            {"account": "demo-1", "login": "111", "password": "a", "server": "demo", "terminal_path": None},
+            {"account": "demo-2", "login": "222", "password": "b", "server": "demo", "terminal_path": None},
+        ],
+    )
+
+    captured: dict[str, object] = {}
+
+    def fake_start_server(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr("trading_bot.bot.start_tradingview_webhook_server", fake_start_server)
+    main()
+
+    specs = captured.get("connector_specs")
+    assert isinstance(specs, list)
+    assert len(specs) == 2
+    assert {spec["account_key"] for spec in specs} == {"demo-1", "demo-2"}

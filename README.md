@@ -269,6 +269,10 @@ The runtime reads `.env` through `trading_bot/config.py`.
 | `MT5_PASSWORD` | empty |
 | `MT5_SERVER` | empty |
 | `MT5_TERMINAL_PATH` | empty |
+| `MT5_ACCOUNT` | empty |
+| `MT5_DEFAULT_ACCOUNT` | value of `MT5_ACCOUNT` |
+| `MT5_ACCOUNTS` | empty | CSV list of account profile names to run in fan-out mode |
+| `MT5_ACCOUNT_PROFILES` | empty | JSON object keyed by account name with `login`, `password`, `server`, optional `terminal_path` |
 | `MT5_SYMBOL` | `BTCUSD` |
 | `MT5_STATE_FILE` | `mt5_trading_state.db` |
 | `MT5_USE_RISK_PCT` | `True` |
@@ -297,6 +301,15 @@ The runtime reads `.env` through `trading_bot/config.py`.
 | `MT5_SIGNAL_MODEL` | `legacy` | `legacy` or `ema200_retest` |
 | `MT5_RETEST_EXPIRY_BARS` | `0` | `0` disables expiry |
 | `MT5_ENTRY_ON_TOUCH` | `False` | Use touch-only retest trigger |
+
+Multi-account example:
+
+```bash
+export MT5_ACCOUNT_PROFILES='{"demo-1":{"login":"123456","password":"pass1","server":"Demo"},"demo-2":{"login":"789012","password":"pass2","server":"Demo"}}'
+export MT5_ACCOUNTS='demo-1,demo-2'
+```
+
+When `MT5_ACCOUNTS` is set, both `mt5` mode and `tv-webhook` mode will fan out across all listed accounts.
 
 ### TradingView Webhook
 

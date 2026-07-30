@@ -90,6 +90,20 @@ def test_resolve_mt5_account_uses_named_profile(monkeypatch):
     assert resolved["terminal_path"] == "/tmp/terminal"
 
 
+def test_resolve_mt5_accounts_uses_list_in_order(monkeypatch):
+    monkeypatch.setattr(config, "MT5_ACCOUNT_PROFILES", {
+        "demo-1": {"login": "111", "password": "demo-1", "server": "demo"},
+        "demo-2": {"login": "222", "password": "demo-2", "server": "demo"},
+    })
+    monkeypatch.setattr(config, "MT5_ACCOUNTS", ["demo-2", "demo-1"])
+
+    resolved = config.resolve_mt5_accounts()
+
+    assert [item["account"] for item in resolved] == ["demo-2", "demo-1"]
+    assert resolved[0]["login"] == "222"
+    assert resolved[1]["login"] == "111"
+
+
 def test_validate_runtime_args_rejects_disabled_mt5_for_mt5_modes(monkeypatch):
     _set_valid_runtime_constants(monkeypatch)
     monkeypatch.setattr(config, "MT5_ENABLED", False)

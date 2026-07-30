@@ -176,6 +176,29 @@ def test_process_tradingview_signal_dedupes(tmp_path):
     assert len(connector.orders) == 1
 
 
+def test_process_tradingview_signal_dedupes_per_account_key(tmp_path):
+    connector = _FakeConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    signal = {
+        "signal_id": "abc123",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "15m",
+        "side": "SELL",
+        "timestamp": "2026-07-16T10:00:00Z",
+    }
+
+    first = process_tradingview_signal(connector, signal, settings, account_key="demo-1")
+    second = process_tradingview_signal(connector, signal, settings, account_key="demo-2")
+
+    assert first["status"] == "filled"
+    assert second["status"] == "filled"
+
+    store = TradingStateStore(str(tmp_path / "tv_state.db"))
+    assert store.get_position("demo-1|XAUUSD") is not None
+    assert store.get_position("demo-2|XAUUSD") is not None
+
+
 def test_process_tradingview_signal_skips_when_position_open(tmp_path):
     connector = _FakeConnector()
     connector.position = _FakePosition(side="BUY")
@@ -552,6 +575,47 @@ def test_run_position_management_pass_uses_stored_effective_settings(monkeypatch
     assert captured["break_even_trigger_pips"] == 12.0
     assert captured["break_even_offset_pips"] == 4.0
     assert captured["trailing_stop"] is True
+
+
+def test_run_position_management_pass_routes_to_matching_account_factory(monkeypatch, tmp_path):
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    store = TradingStateStore(settings.state_file)
+    store.set_position(
+        "demo-1|XAUUSD",
+        {
+            "account_key": "demo-1",
+            "symbol": "XAUUSD",
+            "side": "SELL",
+            "qty": 0.01,
+            "entry_price": 100.0,
+            "sl": 107.0,
+            "tp": 93.0,
+            "timeframe": "5m",
+            "magic": 20260634,
+        },
+    )
+
+    called_by_connector: list[str] = []
+
+    class _TaggedConnector(_FakeConnector):
+        def __init__(self, tag: str):
+            super().__init__()
+            self.tag = tag
+
+    def fake_manage_mt5_position_cycle(**kwargs):
+        called_by_connector.append(getattr(kwargs["connector"], "tag"))
+        return True
+
+    monkeypatch.setattr("trading_bot.tradingview_webhook.manage_mt5_position_cycle", fake_manage_mt5_position_cycle)
+
+    specs = [
+        {"account_key": "demo-1", "factory": lambda: _TaggedConnector("demo-1")},
+        {"account_key": "demo-2", "factory": lambda: _TaggedConnector("demo-2")},
+    ]
+    managed_count = _run_position_management_pass(settings=settings, connector_specs=specs)
+
+    assert managed_count == 1
+    assert called_by_connector == ["demo-1"]
 
 
 def test_webhook_helper_overrides_and_side_normalization():

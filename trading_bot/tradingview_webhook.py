@@ -174,6 +174,20 @@ def _build_position_key(symbol: str, timeframe: str, position_policy: str) -> st
     return symbol
 
 
+def _scope_key_for_account(key: str, account_key: str | None) -> str:
+    account = str(account_key or "").strip()
+    if not account:
+        return key
+    return f"{account}|{key}"
+
+
+def _strip_account_scope(key: str) -> str:
+    text = str(key or "")
+    if "|" not in text:
+        return text
+    return text.split("|", 1)[1]
+
+
 def _effective_position_policy(settings: WebhookTradeSettings) -> str:
     if settings.allow_multiple_positions:
         return "allow_multiple"
@@ -286,6 +300,7 @@ def process_tradingview_signal(
     connector: MT5Connector,
     signal: dict[str, str],
     settings: WebhookTradeSettings,
+    account_key: str | None = None,
 ) -> dict[str, Any]:
     state_store = TradingStateStore(settings.state_file)
     symbol = signal["symbol"]
@@ -293,13 +308,15 @@ def process_tradingview_signal(
     timeframe = str(signal.get("timeframe") or settings.management_interval).lower()
     signal_magic = _effective_magic_for_interval(timeframe, settings)
     signal_key = f"tv:{signal['signal_id']}"
+    scoped_signal_symbol = _scope_key_for_account(symbol, account_key)
     position_policy = _effective_position_policy(settings)
     state_position_key = _build_position_key(symbol, timeframe, position_policy)
     effective = _resolve_symbol_settings(settings, symbol)
     broker_symbol = str(effective.get("broker_symbol") or symbol).upper()
     state_position_key = _build_position_key(broker_symbol, timeframe, position_policy)
+    scoped_position_key = _scope_key_for_account(state_position_key, account_key)
 
-    if state_store.is_signal_processed(symbol, signal_key):
+    if state_store.is_signal_processed(scoped_signal_symbol, signal_key):
         return {"status": "duplicate", "signal_id": signal["signal_id"]}
 
     position = None
@@ -309,12 +326,12 @@ def process_tradingview_signal(
         position = connector.get_net_position(broker_symbol, magic=signal_magic)
 
     if position is not None and position_policy != "allow_multiple":
-        state_store.mark_signal_processed(symbol, signal_key, {"action": "skipped", "reason": "position_open"})
+        state_store.mark_signal_processed(scoped_signal_symbol, signal_key, {"action": "skipped", "reason": "position_open"})
         return {"status": "skipped", "reason": "position_open", "signal_id": signal["signal_id"]}
 
     spread_pips = connector.get_spread_pips(broker_symbol, pip_size=float(effective["pip_size"]))
     if float(effective["max_spread_pips"]) > 0 and spread_pips > float(effective["max_spread_pips"]):
-        state_store.mark_signal_processed(symbol, signal_key, {"action": "skipped", "reason": "spread_too_wide"})
+        state_store.mark_signal_processed(scoped_signal_symbol, signal_key, {"action": "skipped", "reason": "spread_too_wide"})
         return {
             "status": "skipped",
             "reason": "spread_too_wide",
@@ -367,6 +384,7 @@ def process_tradingview_signal(
         "alert_symbol": symbol,
         "broker_symbol": broker_symbol,
         "position_key": state_position_key,
+        "account_key": account_key,
         "side": side,
         "qty": volume,
         "entry_price": entry_price,
@@ -398,6 +416,7 @@ def process_tradingview_signal(
                 "alert_symbol": symbol,
                 "broker_symbol": broker_symbol,
                 "position_key": state_position_key,
+                "account_key": account_key,
                 "timeframe": timeframe,
                 "magic": signal_magic,
                 "updated_at": signal["timestamp"],
@@ -419,8 +438,8 @@ def process_tradingview_signal(
         magic=signal_magic,
     )
 
-    state_store.set_position(state_position_key, position_state)
-    state_store.mark_signal_processed(symbol, signal_key, {"action": side.lower(), "qty": volume})
+    state_store.set_position(scoped_position_key, position_state)
+    state_store.mark_signal_processed(scoped_signal_symbol, signal_key, {"action": side.lower(), "qty": volume})
 
     logger.info(
         "TradingView signal executed: symbol={} broker_symbol={} timeframe={} side={} volume={} entry={} sl={} tp={} strategy_id={} signal_id={} magic={} pip_size={} sl_pips={} tp_pips={} risk_pct={}",
@@ -459,6 +478,7 @@ def _run_position_management_pass(
     *,
     settings: WebhookTradeSettings,
     connector_factories: list[Callable[[], MT5Connector]] | None = None,
+    connector_specs: list[dict[str, Any]] | None = None,
 ) -> int:
     state_store = TradingStateStore(settings.state_file)
     positions = (state_store.load().get("positions") or {}).items()
@@ -467,14 +487,28 @@ def _run_position_management_pass(
     factories = list(connector_factories or [])
     if connector_factory is not None and not factories:
         factories = [connector_factory]
+    specs = list(connector_specs or [])
+    if specs:
+        account_factories: dict[str, Callable[[], MT5Connector]] = {}
+        for spec in specs:
+            key = str(spec.get("account_key") or "").strip()
+            factory = spec.get("factory")
+            if key and callable(factory):
+                account_factories[key] = factory
+    else:
+        account_factories = {}
     if not factories:
+        factories = [factory for factory in account_factories.values()]
+    if not factories and not account_factories:
         return 0
 
     for position_key, tracked_state in positions:
         tracked = tracked_state or {}
-        symbol = str(tracked.get("symbol") or str(position_key).split(":", 1)[0]).upper()
+        unscoped_position_key = _strip_account_scope(str(position_key))
+        symbol = str(tracked.get("symbol") or unscoped_position_key.split(":", 1)[0]).upper()
         tracked_timeframe = str(tracked.get("timeframe") or settings.management_interval).lower()
         tracked_magic = int(tracked.get("magic") or _effective_magic_for_interval(tracked_timeframe, settings))
+        tracked_account_key = str(tracked.get("account_key") or "").strip()
         raw_effective = tracked.get("effective_settings")
         effective: dict[str, Any]
         if isinstance(raw_effective, dict):
@@ -482,7 +516,13 @@ def _run_position_management_pass(
         else:
             effective = _resolve_symbol_settings(settings, symbol)
 
-        for connector_factory in factories:
+        selected_factories: list[Callable[[], MT5Connector]]
+        if tracked_account_key and tracked_account_key in account_factories:
+            selected_factories = [account_factories[tracked_account_key]]
+        else:
+            selected_factories = list(account_factories.values()) or factories
+
+        for connector_factory in selected_factories:
             connector = connector_factory()
             connector.connect()
             try:
@@ -523,6 +563,7 @@ def start_tradingview_webhook_server(
     secret: str,
     connector_factory: Callable[[], MT5Connector] | None = None,
     connector_factories: list[Callable[[], MT5Connector]] | None = None,
+    connector_specs: list[dict[str, Any]] | None = None,
     settings: WebhookTradeSettings | None = None,
     allowed_symbols: list[str] | None = None,
     allowed_timeframes: list[str] | None = None,
@@ -538,6 +579,12 @@ def start_tradingview_webhook_server(
     effective_connector_factories = list(connector_factories or [])
     if connector_factory is not None and not effective_connector_factories:
         effective_connector_factories = [connector_factory]
+    effective_connector_specs = list(connector_specs or [])
+    if not effective_connector_specs and effective_connector_factories:
+        effective_connector_specs = [
+            {"account_key": f"account_{idx}", "factory": factory}
+            for idx, factory in enumerate(effective_connector_factories, start=1)
+        ]
 
     def _management_loop() -> None:
         poll_seconds = max(1.0, effective_settings.management_poll_seconds)
@@ -545,6 +592,7 @@ def start_tradingview_webhook_server(
             try:
                 managed_count = _run_position_management_pass(
                     connector_factories=effective_connector_factories,
+                    connector_specs=effective_connector_specs,
                     settings=effective_settings,
                 )
                 if managed_count > 0:
@@ -614,16 +662,33 @@ def start_tradingview_webhook_server(
                     allowed_timeframes=allowed_timeframes,
                 )
 
-                if effective_connector_factories:
+                if effective_connector_specs:
                     results = []
-                    for connector_factory in effective_connector_factories:
-                        connector = connector_factory()
+                    for connector_spec in effective_connector_specs:
+                        account_key = str(connector_spec.get("account_key") or "").strip() or None
+                        factory = connector_spec.get("factory")
+                        if not callable(factory):
+                            continue
+                        connector = factory()
                         connector.connect()
                         try:
-                            results.append(process_tradingview_signal(connector, signal, effective_settings))
+                            account_result = process_tradingview_signal(
+                                connector,
+                                signal,
+                                effective_settings,
+                                account_key=account_key,
+                            )
+                            if account_key:
+                                account_result["account_key"] = account_key
+                            results.append(account_result)
                         finally:
                             connector.shutdown()
-                    result = results[-1] if results else {"status": "rejected", "reason": "no_accounts"}
+                    if len(results) == 1:
+                        result = results[0]
+                    elif results:
+                        result = {"status": "multi", "results": results}
+                    else:
+                        result = {"status": "rejected", "reason": "no_accounts"}
                 else:
                     result = {"status": "rejected", "reason": "no_accounts"}
 
