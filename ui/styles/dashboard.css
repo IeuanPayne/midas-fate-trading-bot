@@ -603,9 +603,32 @@ a {
     gap: 8px;
 }
 
+.config-field-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
 .config-field span {
     color: var(--muted);
     font-size: 0.85rem;
+}
+
+.secret-toggle {
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.02);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 4px 10px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.78rem;
+}
+
+.secret-toggle:hover {
+    border-color: var(--line-strong);
+    color: var(--text);
 }
 
 @keyframes panelIn {

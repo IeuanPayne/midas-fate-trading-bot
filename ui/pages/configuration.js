@@ -4,7 +4,7 @@ const SECTIONS = [
     {
         id: 'core',
         label: 'Core',
-        fields: ['MT5_ENABLED', 'MT5_LOGIN', 'MT5_PASSWORD', 'MT5_SERVER', 'MT5_SYMBOL', 'TV_POSITION_POLICY'],
+        fields: ['MT5_ENABLED', 'MT5_LOGIN', 'MT5_PASSWORD', 'MT5_SERVER', 'TV_POSITION_POLICY'],
     },
     {
         id: 'risk',
@@ -66,6 +66,7 @@ export default function ConfigurationPage() {
     const [values, setValues] = useState({});
     const [statusMessage, setStatusMessage] = useState('');
     const [loading, setLoading] = useState(true);
+    const [revealedSecrets, setRevealedSecrets] = useState({});
 
     const loadConfig = async () => {
         setLoading(true);
@@ -84,18 +85,15 @@ export default function ConfigurationPage() {
         return section ? section.fields : [];
     }, [activeSection]);
 
-    const configRows = useMemo(() => {
-        return Object.entries(values)
-            .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
-            .map(([key, value]) => ({
-                key,
-                label: prettyLabel(key),
-                value: maskConfigValue(key, value),
-            }));
-    }, [values]);
-
     const updateValue = (key, nextValue) => {
         setValues((prev) => ({ ...prev, [key]: nextValue }));
+    };
+
+    const toggleSecretVisibility = (key) => {
+        setRevealedSecrets((prev) => ({
+            ...prev,
+            [key]: !prev[key],
+        }));
     };
 
     const saveChanges = async () => {
@@ -140,47 +138,31 @@ export default function ConfigurationPage() {
                     ))}
                 </nav>
 
-                <div className="panel-head" style={{ marginTop: '2px' }}>
-                    <h3>Current Configuration</h3>
-                    <span className="muted">Read-only values loaded from /api/config</span>
-                </div>
-
-                <div className="config-table config-table-scroll">
-                    <div className="table-row table-header">
-                        <span>Setting</span>
-                        <span>Value</span>
-                        <span>Source</span>
-                    </div>
-                    {configRows.length > 0 ? (
-                        configRows.map((row) => (
-                            <div className="table-row" key={row.key}>
-                                <span className="param-name">{row.label}</span>
-                                <span>{row.value}</span>
-                                <span className="param-desc">deployment/env/.env.production</span>
-                            </div>
-                        ))
-                    ) : (
-                        <div className="table-row">
-                            <span className="param-name">No configuration loaded</span>
-                            <span>---</span>
-                            <span className="param-desc">Check deployment/env/.env.production</span>
-                        </div>
-                    )}
-                </div>
-
                 {loading ? (
                     <p className="muted">Loading configuration...</p>
                 ) : (
                     <section className="config-grid">
                         {activeFields.map((field) => (
-                            <label className="config-field" key={field}>
-                                <span>{prettyLabel(field)}</span>
+                            <div className="config-field" key={field}>
+                                <div className="config-field-header">
+                                    <span>{prettyLabel(field)}</span>
+                                    {/(PASSWORD|SECRET|TOKEN|KEY)/i.test(field) ? (
+                                        <button
+                                            type="button"
+                                            className="secret-toggle"
+                                            onClick={() => toggleSecretVisibility(field)}
+                                        >
+                                            {revealedSecrets[field] ? 'Hide' : 'Show'}
+                                        </button>
+                                    ) : null}
+                                </div>
                                 <input
+                                    type={/(PASSWORD|SECRET|TOKEN|KEY)/i.test(field) && !revealedSecrets[field] ? 'password' : 'text'}
                                     value={values[field] || ''}
                                     onChange={(e) => updateValue(field, e.target.value)}
                                     className="value-input"
                                 />
-                            </label>
+                            </div>
                         ))}
                     </section>
                 )}
