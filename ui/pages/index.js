@@ -101,6 +101,7 @@ export default function Home() {
         exchange: 'MT5',
     });
     const [configValues, setConfigValues] = useState({});
+    const [viewer, setViewer] = useState({ username: '', role: 'user' });
 
     const statusClass = runtime.running ? 'ok' : 'bad';
     const statusLabel = runtime.running ? 'RUNNING' : 'STOPPED';
@@ -118,12 +119,34 @@ export default function Home() {
         setConfigValues(data.values || {});
     };
 
+    const loadViewer = async () => {
+        const res = await fetch('/api/session');
+        if (!res.ok) {
+            return;
+        }
+        const data = await res.json();
+        if (data?.user) {
+            setViewer({
+                username: String(data.user.username || ''),
+                role: data.user.role === 'admin' ? 'admin' : 'user',
+            });
+        }
+    };
+
     useEffect(() => {
         loadRuntime();
         loadConfig();
+        loadViewer();
         const timer = setInterval(loadRuntime, 15000);
         return () => clearInterval(timer);
     }, []);
+
+    const isAdmin = viewer.role === 'admin';
+    const welcomeName = viewer.username || (isAdmin ? 'Admin' : 'Trader');
+
+    const navItems = useMemo(() => {
+        return NAV_ITEMS.filter((item) => item.id !== 'users' || isAdmin);
+    }, [isAdmin]);
 
     useEffect(() => {
         setClientNow(new Date());
@@ -196,7 +219,7 @@ export default function Home() {
                 </div>
 
                 <nav className="sidebar-nav">
-                    {NAV_ITEMS.map((item, index) => (
+                    {navItems.map((item, index) => (
                         <a key={item.id} href={item.href} className={index === 0 ? 'nav-item active' : 'nav-item'}>
                             <span className="nav-tag">{item.tag}</span>
                             <span>{item.label}</span>
@@ -214,7 +237,7 @@ export default function Home() {
             <section className="main-panel">
                 <header className="topbar panel-animate">
                     <div>
-                        <h2>Welcome back, Admin</h2>
+                        <h2>Welcome back, {welcomeName}</h2>
                         <p>Monitor and manage your Midas Fate trading stack.</p>
                     </div>
                     <div className="topbar-actions">
@@ -333,7 +356,7 @@ export default function Home() {
                         <button className="action-btn" onClick={backupSnapshot}>Create Backup</button>
                         <a className="action-btn" href="/status">Open Status Page</a>
                         <a className="action-btn" href="/configuration">Open Config Center</a>
-                        <a className="action-btn" href="/users">Open User Management</a>
+                        {isAdmin ? <a className="action-btn" href="/users">Open User Management</a> : null}
                     </article>
                 </section>
 

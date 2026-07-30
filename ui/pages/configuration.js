@@ -67,6 +67,7 @@ export default function ConfigurationPage() {
     const [statusMessage, setStatusMessage] = useState('');
     const [loading, setLoading] = useState(true);
     const [revealedSecrets, setRevealedSecrets] = useState({});
+    const [isAdmin, setIsAdmin] = useState(false);
 
     const loadConfig = async () => {
         setLoading(true);
@@ -76,8 +77,18 @@ export default function ConfigurationPage() {
         setLoading(false);
     };
 
+    const loadViewer = async () => {
+        const res = await fetch('/api/session');
+        if (!res.ok) {
+            return;
+        }
+        const data = await res.json();
+        setIsAdmin(data?.user?.role === 'admin');
+    };
+
     useEffect(() => {
         loadConfig();
+        loadViewer();
     }, []);
 
     const activeFields = useMemo(() => {
@@ -121,7 +132,7 @@ export default function ConfigurationPage() {
                     </div>
                     <div className="status-actions">
                         <a href="/" className="btn-outline">Back to Dashboard</a>
-                        <a href="/users" className="btn-outline">Manage Users</a>
+                        {isAdmin ? <a href="/users" className="btn-outline">Manage Users</a> : null}
                         <button className="btn-gold" onClick={saveChanges}>Save All</button>
                         <button
                             className="btn-outline"

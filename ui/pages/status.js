@@ -21,6 +21,7 @@ export default function StatusPage() {
         exposurePct: 0,
     });
     const [lastCheck, setLastCheck] = useState(null);
+    const [isAdmin, setIsAdmin] = useState(false);
 
     const load = async () => {
         const res = await fetch('/api/status');
@@ -29,8 +30,18 @@ export default function StatusPage() {
         setLastCheck(new Date());
     };
 
+    const loadViewer = async () => {
+        const res = await fetch('/api/session');
+        if (!res.ok) {
+            return;
+        }
+        const data = await res.json();
+        setIsAdmin(data?.user?.role === 'admin');
+    };
+
     useEffect(() => {
         load();
+        loadViewer();
     }, []);
 
     const status = snapshot.running ? 'Running' : 'Stopped';
@@ -58,7 +69,7 @@ export default function StatusPage() {
                 <div className="status-actions">
                     <button className="btn-gold" onClick={load}>Refresh Status</button>
                     <a href="/" className="btn-outline">Back to Dashboard</a>
-                    <a href="/users" className="btn-outline">Manage Users</a>
+                    {isAdmin ? <a href="/users" className="btn-outline">Manage Users</a> : null}
                     <button
                         className="btn-outline"
                         onClick={async () => {
