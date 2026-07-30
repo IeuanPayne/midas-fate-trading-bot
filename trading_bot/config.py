@@ -46,6 +46,18 @@ def _as_json_dict(value: str | None) -> dict:
         return {}
     return parsed if isinstance(parsed, dict) else {}
 
+
+def _as_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "True" if value else "False"
+    if isinstance(value, (list, tuple, set)):
+        return ",".join(str(item) for item in value)
+    if isinstance(value, dict):
+        return json.dumps(value, sort_keys=True)
+    return str(value)
+
 # Binance/testnet settings
 BINANCE_API_KEY = os.getenv("BINANCE_API_KEY")
 BINANCE_API_SECRET = os.getenv("BINANCE_API_SECRET")
@@ -273,3 +285,95 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
         raise ValueError(
             "BINANCE_TESTNET is False but ALLOW_LIVE_TRADING is not enabled; refusing startup for safety"
         )
+
+
+def build_runtime_config_snapshot(args: Any) -> dict[str, str]:
+    """Return the effective runtime configuration as a flat string map for the UI."""
+    tv_allowed_timeframes = _as_csv_list(getattr(args, "tv_allowed_timeframes", None))
+    tv_allowed_source_ips = _as_csv_list(getattr(args, "tv_allowed_source_ips", None))
+    tv_symbol_overrides = getattr(args, "tv_symbol_overrides", None)
+
+    snapshot: dict[str, str] = {
+        "BINANCE_API_KEY": _as_text(BINANCE_API_KEY),
+        "BINANCE_API_SECRET": _as_text(BINANCE_API_SECRET),
+        "BINANCE_TESTNET": _as_text(BINANCE_TESTNET),
+        "ALLOW_LIVE_TRADING": _as_text(ALLOW_LIVE_TRADING),
+        "INITIAL_CAPITAL": _as_text(INITIAL_CAPITAL),
+        "MAX_PCT_PER_TRADE": _as_text(MAX_PCT_PER_TRADE),
+        "MAX_CONCURRENT_TRADES": _as_text(MAX_CONCURRENT_TRADES),
+        "MAX_DAILY_LOSS_USDT": _as_text(MAX_DAILY_LOSS_USDT),
+        "MAX_DRAWDOWN_PCT": _as_text(MAX_DRAWDOWN_PCT),
+        "MAX_CONSECUTIVE_LOSSES": _as_text(MAX_CONSECUTIVE_LOSSES),
+        "MAX_TRADES_PER_DAY": _as_text(MAX_TRADES_PER_DAY),
+        "EMA1_LEN": _as_text(getattr(args, "ema1_len", EMA1_LEN)),
+        "EMA2_LEN": _as_text(getattr(args, "ema2_len", EMA2_LEN)),
+        "EMA3_LEN": _as_text(getattr(args, "ema3_len", EMA3_LEN)),
+        "EMA4_LEN": _as_text(getattr(args, "ema4_len", EMA4_LEN)),
+        "EMA5_LEN": _as_text(getattr(args, "ema5_len", EMA5_LEN)),
+        "SESSION": _as_text(getattr(args, "session", SESSION)),
+        "LONDON_START": _as_text(getattr(args, "london_start", LONDON_START)),
+        "LONDON_END": _as_text(getattr(args, "london_end", LONDON_END)),
+        "NEWYORK_START": _as_text(getattr(args, "newyork_start", NEWYORK_START)),
+        "NEWYORK_END": _as_text(getattr(args, "newyork_end", NEWYORK_END)),
+        "SESSION_TZ_OFFSET": _as_text(getattr(args, "session_tz_offset", SESSION_TZ_OFFSET)),
+        "MAX_SPREAD_PIPS": _as_text(getattr(args, "max_spread_pips", MAX_SPREAD_PIPS)),
+        "MODELED_SPREAD_PIPS": _as_text(getattr(args, "modeled_spread_pips", MODELED_SPREAD_PIPS)),
+        "PIP_SIZE": _as_text(getattr(args, "pip_size", PIP_SIZE)),
+        "MT5_USE_RISK_PCT": _as_text(getattr(args, "use_risk_pct", MT5_USE_RISK_PCT)),
+        "MT5_RISK_PCT": _as_text(getattr(args, "risk_pct", MT5_RISK_PCT)),
+        "MT5_SL_PIPS": _as_text(getattr(args, "sl_pips", MT5_SL_PIPS)),
+        "MT5_TP_PIPS": _as_text(getattr(args, "tp_pips", MT5_TP_PIPS)),
+        "MT5_DYNAMIC_SLTP": _as_text(getattr(args, "dynamic_sltp", MT5_DYNAMIC_SLTP)),
+        "MT5_ATR_PERIOD": _as_text(getattr(args, "atr_period", MT5_ATR_PERIOD)),
+        "MT5_SL_ATR_MULT": _as_text(getattr(args, "sl_atr_mult", MT5_SL_ATR_MULT)),
+        "MT5_TP_ATR_MULT": _as_text(getattr(args, "tp_atr_mult", MT5_TP_ATR_MULT)),
+        "MT5_TRAILING_STOP_ENABLED": _as_text(getattr(args, "trailing_stop", MT5_TRAILING_STOP_ENABLED)),
+        "MT5_TRAIL_ACTIVATE_R": _as_text(getattr(args, "trail_activate_r", MT5_TRAIL_ACTIVATE_R)),
+        "MT5_TRAIL_ATR_PERIOD": _as_text(getattr(args, "trail_atr_period", MT5_TRAIL_ATR_PERIOD)),
+        "MT5_TRAIL_ATR_MULT": _as_text(getattr(args, "trail_atr_mult", MT5_TRAIL_ATR_MULT)),
+        "MT5_TRAIL_MIN_STEP_ATR": _as_text(getattr(args, "trail_min_step_atr", MT5_TRAIL_MIN_STEP_ATR)),
+        "MT5_BREAK_EVEN_ENABLED": _as_text(getattr(args, "break_even", MT5_BREAK_EVEN_ENABLED)),
+        "MT5_BREAK_EVEN_TRIGGER_PIPS": _as_text(getattr(args, "break_even_trigger_pips", MT5_BREAK_EVEN_TRIGGER_PIPS)),
+        "MT5_BREAK_EVEN_OFFSET_PIPS": _as_text(getattr(args, "break_even_offset_pips", MT5_BREAK_EVEN_OFFSET_PIPS)),
+        "MT5_STAGED_EXIT_ENABLED": _as_text(getattr(args, "staged_exit", MT5_STAGED_EXIT_ENABLED)),
+        "MT5_STAGED_BE_TRIGGER_PIPS": _as_text(getattr(args, "staged_be_trigger_pips", MT5_STAGED_BE_TRIGGER_PIPS)),
+        "MT5_STAGED_BE_OFFSET_PIPS": _as_text(getattr(args, "staged_be_offset_pips", MT5_STAGED_BE_OFFSET_PIPS)),
+        "MT5_STAGED_TRAIL_PIPS": _as_text(getattr(args, "staged_trail_pips", MT5_STAGED_TRAIL_PIPS)),
+        "MT5_STAGED_TP4_OPEN": _as_text(getattr(args, "staged_tp4_open", MT5_STAGED_TP4_OPEN)),
+        "MT5_SLIPPAGE": _as_text(getattr(args, "slippage", MT5_SLIPPAGE)),
+        "MT5_AUTO_MAGIC": _as_text(getattr(args, "auto_magic", MT5_AUTO_MAGIC)),
+        "MT5_BASE_MAGIC": _as_text(getattr(args, "base_magic", MT5_BASE_MAGIC)),
+        "MT5_ALLOW_MULTIPLE_POSITIONS": _as_text(getattr(args, "allow_multiple_positions", MT5_ALLOW_MULTIPLE_POSITIONS)),
+        "MT5_LOT_PER_500_BALANCE": _as_text(getattr(args, "lot_per_500_balance", MT5_LOT_PER_500_BALANCE)),
+        "MT5_SIGNAL_DEBUG": _as_text(getattr(args, "signal_debug", MT5_SIGNAL_DEBUG)),
+        "MT5_SIGNAL_MODEL": _as_text(getattr(args, "signal_model", MT5_SIGNAL_MODEL)),
+        "MT5_RETEST_EXPIRY_BARS": _as_text(getattr(args, "retest_expiry_bars", MT5_RETEST_EXPIRY_BARS)),
+        "MT5_ENTRY_ON_TOUCH": _as_text(getattr(args, "entry_on_touch", MT5_ENTRY_ON_TOUCH)),
+        "TV_WEBHOOK_HOST": _as_text(getattr(args, "tv_host", TV_WEBHOOK_HOST)),
+        "TV_WEBHOOK_PORT": _as_text(getattr(args, "tv_port", TV_WEBHOOK_PORT)),
+        "TV_WEBHOOK_PATH": _as_text(getattr(args, "tv_path", TV_WEBHOOK_PATH)),
+        "TV_WEBHOOK_SECRET": _as_text(getattr(args, "tv_secret", TV_WEBHOOK_SECRET)),
+        "TV_ALLOWED_SYMBOLS": _as_text(TV_ALLOWED_SYMBOLS),
+        "TV_ALLOWED_TIMEFRAMES": _as_text(tv_allowed_timeframes),
+        "TV_ALLOWED_SOURCE_IPS": _as_text(tv_allowed_source_ips),
+        "TV_POSITION_POLICY": _as_text(getattr(args, "tv_position_policy", TV_POSITION_POLICY)),
+        "TV_SYMBOL_OVERRIDES": _as_text(tv_symbol_overrides),
+        "ALERTS_ENABLED": _as_text(ALERTS_ENABLED),
+        "ALERT_SMS_PROVIDER": _as_text(ALERT_SMS_PROVIDER),
+        "ALERT_PHONE_TO": _as_text(ALERT_PHONE_TO),
+        "ALERT_PHONE_FROM": _as_text(ALERT_PHONE_FROM),
+        "TWILIO_ACCOUNT_SID": _as_text(TWILIO_ACCOUNT_SID),
+        "TWILIO_AUTH_TOKEN": _as_text(TWILIO_AUTH_TOKEN),
+        "MT5_ENABLED": _as_text(MT5_ENABLED),
+        "MT5_LOGIN": _as_text(MT5_LOGIN),
+        "MT5_PASSWORD": _as_text(MT5_PASSWORD),
+        "MT5_SERVER": _as_text(MT5_SERVER),
+        "MT5_TERMINAL_PATH": _as_text(MT5_TERMINAL_PATH),
+        "MT5_ACCOUNT": _as_text(MT5_ACCOUNT),
+        "MT5_DEFAULT_ACCOUNT": _as_text(MT5_DEFAULT_ACCOUNT),
+        "MT5_ACCOUNT_PROFILES": _as_text(MT5_ACCOUNT_PROFILES),
+        "MT5_ACCOUNTS": _as_text(MT5_ACCOUNTS),
+        "MT5_SYMBOL": _as_text(getattr(args, "symbol", MT5_SYMBOL)),
+        "MT5_STATE_FILE": _as_text(getattr(args, "state_file", MT5_STATE_FILE)),
+    }
+    return snapshot

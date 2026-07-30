@@ -348,6 +348,43 @@ print(json.dumps({'openPositions': open_positions, 'totalVolume': total_volume})
     }
 }
 
+function readRuntimeState(dbPath, key) {
+    if (!dbPath || !fs.existsSync(dbPath)) {
+        return {};
+    }
+
+    try {
+        const script = `
+import json
+import sqlite3
+import sys
+
+db_path = sys.argv[1]
+state_key = sys.argv[2]
+conn = sqlite3.connect(db_path)
+cur = conn.cursor()
+row = cur.execute('SELECT payload FROM runtime_state WHERE state_key = ?', (state_key,)).fetchone()
+conn.close()
+if not row:
+    print(json.dumps({}))
+else:
+    print(row[0])
+`;
+        const output = execFileSync('python', ['-c', script, dbPath, key], { encoding: 'utf8' }).trim();
+        if (!output) {
+            return {};
+        }
+        const parsed = JSON.parse(output);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+export function readRuntimeConfigSnapshot(dbPath) {
+    return readRuntimeState(dbPath, 'ui_config');
+}
+
 function resolveStateDbPath(envMap, projectRoot) {
     const raw = envMap.MT5_STATE_FILE || 'mt5_trading_state.db';
     if (path.isAbsolute(raw)) {
@@ -546,6 +583,7 @@ export function buildRuntimeSnapshot() {
     const metrics = readJsonFile(metricsPath);
     const stateDbPath = resolveStateDbPath(envMap, projectRoot);
     const stateStats = readStateStats(stateDbPath);
+    const runtimeConfig = readRuntimeConfigSnapshot(stateDbPath);
     const liveMt5 = readLiveMt5AccountStats(envMap, projectRoot);
 
     const accountBalanceUsd = liveMt5
@@ -565,6 +603,7 @@ export function buildRuntimeSnapshot() {
         ...processState,
         stateDbPath,
         accountBalanceUsd,
+        runtimeConfig,
         totalPnlUsd: runtimeTotalPnlUsd,
         pnlTodayUsd: runtimePnlTodayUsd,
         pnlTodayPct: runtimePnlTodayPct,

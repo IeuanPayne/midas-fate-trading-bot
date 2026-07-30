@@ -70,6 +70,7 @@ from .config import (
     TV_WEBHOOK_PATH,
     TV_WEBHOOK_PORT,
     TV_WEBHOOK_SECRET,
+    build_runtime_config_snapshot,
     validate_runtime_args,
 )
 from .execution import run_paper_trade
@@ -77,6 +78,7 @@ from .grid_backtest import print_grid_summary, run_grid_backtest
 from .metrics_persistence import HTMLReportGenerator
 from .mt5_connector import MT5Connector
 from .mt5_execution import run_mt5_trade
+from .state_store import TradingStateStore
 from .tradingview_webhook import WebhookTradeSettings, start_tradingview_webhook_server
 
 logger.add("trading_bot.log", rotation="10 MB", retention="7 days", level="DEBUG")
@@ -374,6 +376,11 @@ def main():
         validate_runtime_args(args.mode, args.order_pct, args.stop_pips)
     except ValueError as exc:
         parser.error(str(exc))
+
+    try:
+        TradingStateStore(args.state_file).set_runtime_state("ui_config", build_runtime_config_snapshot(args))
+    except Exception as exc:
+        logger.warning("Failed to persist runtime UI config snapshot: {}", exc)
 
     if args.mode == "paper":
         run_paper_trade(

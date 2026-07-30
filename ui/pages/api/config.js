@@ -1,6 +1,14 @@
 import fs from 'fs';
 import path from 'path';
-import { getDeploymentEnvPath, parseEnvFile } from '../../lib/serverRuntime';
+import { getDeploymentEnvPath, getProjectRoot, parseEnvFile, readRuntimeConfigSnapshot } from '../../lib/serverRuntime';
+
+function resolveStateDbPath(envMap, projectRoot) {
+    const raw = envMap.MT5_STATE_FILE || 'mt5_trading_state.db';
+    if (path.isAbsolute(raw)) {
+        return raw;
+    }
+    return path.join(projectRoot, raw);
+}
 
 export default function handler(req, res) {
     if (req.method !== 'POST' && req.method !== 'GET') {
@@ -9,10 +17,13 @@ export default function handler(req, res) {
     }
 
     const envPath = getDeploymentEnvPath();
+    const projectRoot = getProjectRoot();
 
     if (req.method === 'GET') {
         const values = parseEnvFile(envPath);
-        res.status(200).json({ values });
+        const runtimeConfig = readRuntimeConfigSnapshot(resolveStateDbPath(values, projectRoot));
+        const mergedValues = runtimeConfig && Object.keys(runtimeConfig).length > 0 ? { ...values, ...runtimeConfig } : values;
+        res.status(200).json({ values: mergedValues });
         return;
     }
 
