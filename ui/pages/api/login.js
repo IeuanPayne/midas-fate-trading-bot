@@ -1,4 +1,4 @@
-import { authenticateUserCredentials, buildSessionCookie, createSessionToken } from '../../lib/auth.js';
+import { authenticateUserCredentials, buildSessionCookie, createSessionToken, shouldUseSecureCookie } from '../../lib/auth.js';
 
 export default async function handler(req, res) {
     if (req.method !== 'POST') {
@@ -15,7 +15,7 @@ export default async function handler(req, res) {
         }
 
         const token = await createSessionToken(session);
-        res.setHeader('Set-Cookie', buildSessionCookie(token));
+        res.setHeader('Set-Cookie', buildSessionCookie(token, { secure: shouldUseSecureCookie(req) }));
         res.status(200).json({ message: 'Logged in.', user: { username: session.username, role: session.role } });
     } catch (error) {
         res.status(500).json({ message: error.message || 'Unable to log in.' });

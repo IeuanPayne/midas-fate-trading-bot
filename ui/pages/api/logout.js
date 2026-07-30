@@ -1,4 +1,4 @@
-import { clearSessionCookie } from '../../lib/auth.js';
+import { clearSessionCookie, shouldUseSecureCookie } from '../../lib/auth.js';
 
 export default function handler(req, res) {
     if (req.method !== 'POST') {
@@ -6,6 +6,6 @@ export default function handler(req, res) {
         return;
     }
 
-    res.setHeader('Set-Cookie', clearSessionCookie());
+    res.setHeader('Set-Cookie', clearSessionCookie({ secure: shouldUseSecureCookie(req) }));
     res.status(200).json({ message: 'Logged out.' });
 }

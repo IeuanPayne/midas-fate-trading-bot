@@ -7,8 +7,38 @@ function getAuthSecret() {
     return process.env.UI_AUTH_SECRET || process.env.ADMIN_PASSWORD || 'midas-fate-ui-secret';
 }
 
-function isSecureCookie() {
-    return process.env.NODE_ENV === 'production';
+function parseBooleanEnv(value) {
+    if (typeof value !== 'string') {
+        return null;
+    }
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1' || normalized === 'yes') {
+        return true;
+    }
+    if (normalized === 'false' || normalized === '0' || normalized === 'no') {
+        return false;
+    }
+    return null;
+}
+
+export function shouldUseSecureCookie(req) {
+    const envOverride = parseBooleanEnv(process.env.UI_AUTH_COOKIE_SECURE || '');
+    if (envOverride !== null) {
+        return envOverride;
+    }
+
+    if (!req) {
+        return process.env.NODE_ENV === 'production';
+    }
+
+    const forwarded = req.headers?.['x-forwarded-proto'];
+    const forwardedProto = Array.isArray(forwarded) ? forwarded[0] : String(forwarded || '');
+    const firstProto = forwardedProto.split(',')[0].trim().toLowerCase();
+    if (firstProto === 'https') {
+        return true;
+    }
+
+    return Boolean(req.socket?.encrypted || req.connection?.encrypted);
 }
 
 function toBase64(binary) {
@@ -67,20 +97,20 @@ async function signPayload(payloadText) {
     return toBase64Url(signature);
 }
 
-function cookieParts(name, value, maxAge) {
+function cookieParts(name, value, maxAge, secure) {
     const parts = [`${name}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
-    if (isSecureCookie()) {
+    if (secure) {
         parts.push('Secure');
     }
     return parts;
 }
 
-export function buildSessionCookie(token) {
-    return cookieParts(SESSION_COOKIE, token, SESSION_TTL_SECONDS).join('; ');
+export function buildSessionCookie(token, options = {}) {
+    return cookieParts(SESSION_COOKIE, token, SESSION_TTL_SECONDS, Boolean(options.secure)).join('; ');
 }
 
-export function clearSessionCookie() {
-    return cookieParts(SESSION_COOKIE, '', 0).join('; ');
+export function clearSessionCookie(options = {}) {
+    return cookieParts(SESSION_COOKIE, '', 0, Boolean(options.secure)).join('; ');
 }
 
 export async function createSessionToken(session) {
