@@ -118,8 +118,9 @@ def _build_mt5_connector(args: argparse.Namespace, magic: int, account: dict[str
         server=MT5_SERVER,
         terminal_path=MT5_TERMINAL_PATH,
     )
+    login_value = str(resolved.get("login") or "0")
     return MT5Connector(
-        login=int(resolved["login"] or "0"),
+        login=int(login_value),
         password=str(resolved["password"] or ""),
         server=str(resolved["server"] or ""),
         terminal_path=str(resolved.get("terminal_path") or "") or None,

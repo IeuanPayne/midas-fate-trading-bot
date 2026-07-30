@@ -527,6 +527,8 @@ def start_tradingview_webhook_server(
     if settings is None:
         raise ValueError("settings is required")
 
+    effective_settings: WebhookTradeSettings = settings
+
     normalized_path = path if path.startswith("/") else f"/{path}"
     allowed_networks = _parse_allowed_source_ips(allowed_source_ips)
     effective_connector_factories = list(connector_factories or [])
@@ -534,10 +536,13 @@ def start_tradingview_webhook_server(
         effective_connector_factories = [connector_factory]
 
     def _management_loop() -> None:
-        poll_seconds = max(1.0, settings.management_poll_seconds)
+        poll_seconds = max(1.0, effective_settings.management_poll_seconds)
         while True:
             try:
-                managed_count = _run_position_management_pass(connector_factories=effective_connector_factories, settings=settings)
+                managed_count = _run_position_management_pass(
+                    connector_factories=effective_connector_factories,
+                    settings=effective_settings,
+                )
                 if managed_count > 0:
                     logger.debug("TVWebhook manager pass complete: managed_positions={}", managed_count)
             except Exception as exc:
@@ -611,7 +616,7 @@ def start_tradingview_webhook_server(
                         connector = connector_factory()
                         connector.connect()
                         try:
-                            results.append(process_tradingview_signal(connector, signal, settings))
+                            results.append(process_tradingview_signal(connector, signal, effective_settings))
                         finally:
                             connector.shutdown()
                     result = results[-1] if results else {"status": "rejected", "reason": "no_accounts"}
