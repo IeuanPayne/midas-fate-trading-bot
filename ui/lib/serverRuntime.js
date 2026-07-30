@@ -3,7 +3,21 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 
 export function getProjectRoot() {
-    return path.join(process.cwd(), '..');
+    let current = process.cwd();
+    while (true) {
+        if (
+            fs.existsSync(path.join(current, 'ui', 'package.json')) &&
+            (fs.existsSync(path.join(current, 'trading_bot')) || fs.existsSync(path.join(current, 'deployment')))
+        ) {
+            return current;
+        }
+
+        const parent = path.dirname(current);
+        if (parent === current) {
+            return path.join(process.cwd(), '..');
+        }
+        current = parent;
+    }
 }
 
 export function getDeploymentEnvPath() {
@@ -382,6 +396,11 @@ else:
 }
 
 export function readRuntimeConfigSnapshot(dbPath) {
+    const runtimeConfigPath = path.join(getProjectRoot(), 'deployment', 'env', 'ui-runtime-config.json');
+    const fileSnapshot = readJsonFile(runtimeConfigPath);
+    if (fileSnapshot && Object.keys(fileSnapshot).length > 0) {
+        return fileSnapshot;
+    }
     return readRuntimeState(dbPath, 'ui_config');
 }
 

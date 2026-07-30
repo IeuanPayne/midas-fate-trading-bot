@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
@@ -377,3 +378,14 @@ def build_runtime_config_snapshot(args: Any) -> dict[str, str]:
         "MT5_STATE_FILE": _as_text(getattr(args, "state_file", MT5_STATE_FILE)),
     }
     return snapshot
+
+
+def get_runtime_config_snapshot_path() -> Path:
+    """Path used by the UI to read the live config from the running bot."""
+    return Path(__file__).resolve().parents[1] / "deployment" / "env" / "ui-runtime-config.json"
+
+
+def write_runtime_config_snapshot(snapshot: dict[str, str]) -> None:
+    path = get_runtime_config_snapshot_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")

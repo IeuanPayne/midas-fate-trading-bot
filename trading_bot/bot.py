@@ -71,6 +71,7 @@ from .config import (
     TV_WEBHOOK_PORT,
     TV_WEBHOOK_SECRET,
     build_runtime_config_snapshot,
+    write_runtime_config_snapshot,
     validate_runtime_args,
 )
 from .execution import run_paper_trade
@@ -378,7 +379,9 @@ def main():
         parser.error(str(exc))
 
     try:
-        TradingStateStore(args.state_file).set_runtime_state("ui_config", build_runtime_config_snapshot(args))
+        ui_config_snapshot = build_runtime_config_snapshot(args)
+        write_runtime_config_snapshot(ui_config_snapshot)
+        TradingStateStore(args.state_file).set_runtime_state("ui_config", ui_config_snapshot)
     except Exception as exc:
         logger.warning("Failed to persist runtime UI config snapshot: {}", exc)
 
