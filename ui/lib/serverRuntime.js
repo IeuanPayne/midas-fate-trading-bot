@@ -65,7 +65,7 @@ export function isBotProcessCommand(command) {
         cursor += 1;
     }
 
-    const leadingToken = tokens[cursor] || '';
+    const leadingToken = (tokens[cursor] || '').replace(/^['\"]|['\"]$/g, '');
     const looksLikePythonInterpreter = /(?:^|[\\/])(python|python3|py)(?:\d+(?:\.\d+)?)?(?:\.exe)?$/i.test(leadingToken);
     if (!looksLikePythonInterpreter) {
         return false;
@@ -74,33 +74,118 @@ export function isBotProcessCommand(command) {
     return /(?:^|\s)(?:-m\s+)?trading_bot(?:\.bot)?(?:\/bot\.py)?\b/i.test(normalized) || /(?:^|[\\/])trading_bot[\\/]bot\.py\b/i.test(normalized);
 }
 
+export function parsePsEtimeToSeconds(value) {
+    if (typeof value !== 'string') {
+        return 0;
+    }
+
+    const text = value.trim();
+    if (!text) {
+        return 0;
+    }
+
+    let days = 0;
+    let clock = text;
+
+    if (text.includes('-')) {
+        const [dayPart, timePart] = text.split('-', 2);
+        days = Number(dayPart);
+        clock = timePart || '';
+    }
+
+    const parts = clock.split(':').map((part) => Number(part));
+    if (!parts.length || parts.some((part) => Number.isNaN(part))) {
+        return 0;
+    }
+
+    let hours = 0;
+    let minutes = 0;
+    let seconds = 0;
+
+    if (parts.length === 3) {
+        [hours, minutes, seconds] = parts;
+    } else if (parts.length === 2) {
+        [minutes, seconds] = parts;
+    } else if (parts.length === 1) {
+        [seconds] = parts;
+    } else {
+        return 0;
+    }
+
+    if ([days, hours, minutes, seconds].some((part) => Number.isNaN(part) || part < 0)) {
+        return 0;
+    }
+
+    return (days * 86400) + (hours * 3600) + (minutes * 60) + seconds;
+}
+
+function findBotProcessFromPsLines(lines, parseMatch) {
+    for (const line of lines) {
+        if (line.includes('grep')) {
+            continue;
+        }
+
+        const parsed = parseMatch(line);
+        if (!parsed) {
+            continue;
+        }
+
+        if (!isBotProcessCommand(parsed.command)) {
+            continue;
+        }
+
+        return {
+            running: true,
+            pid: parsed.pid,
+            uptimeSeconds: parsed.uptimeSeconds,
+            command: parsed.command,
+            platform: process.platform,
+        };
+    }
+
+    return null;
+}
+
 function detectProcessLinux() {
     try {
-        const output = execFileSync('bash', ['-lc', 'ps -eo pid,etimes,command'], { encoding: 'utf8' });
-        const lines = output.split(/\r?\n/).slice(1).filter(Boolean);
-
-        for (const line of lines) {
-            if (line.includes('grep')) {
-                continue;
-            }
-
+        const gnuOutput = execFileSync('bash', ['-lc', 'ps -eo pid,etimes,command'], { encoding: 'utf8' });
+        const gnuLines = gnuOutput.split(/\r?\n/).slice(1).filter(Boolean);
+        const gnuResult = findBotProcessFromPsLines(gnuLines, (line) => {
             const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
             if (!match) {
-                continue;
-            }
-
-            const command = match[3];
-            if (!isBotProcessCommand(command)) {
-                continue;
+                return null;
             }
 
             return {
-                running: true,
                 pid: Number(match[1]),
                 uptimeSeconds: Number(match[2]),
-                command,
-                platform: 'linux',
+                command: match[3],
             };
+        });
+        if (gnuResult) {
+            return gnuResult;
+        }
+    } catch {
+        // Ignore detection failures.
+    }
+
+    try {
+        const bsdOutput = execFileSync('bash', ['-lc', 'ps -axo pid,etime,command'], { encoding: 'utf8' });
+        const bsdLines = bsdOutput.split(/\r?\n/).slice(1).filter(Boolean);
+        const bsdResult = findBotProcessFromPsLines(bsdLines, (line) => {
+            const match = line.trim().match(/^(\d+)\s+([0-9:-]+)\s+(.*)$/);
+            if (!match) {
+                return null;
+            }
+
+            return {
+                pid: Number(match[1]),
+                uptimeSeconds: parsePsEtimeToSeconds(match[2]),
+                command: match[3],
+            };
+        });
+        if (bsdResult) {
+            return bsdResult;
         }
     } catch {
         // Ignore detection failures.
@@ -111,7 +196,7 @@ function detectProcessLinux() {
         pid: null,
         uptimeSeconds: 0,
         command: '',
-        platform: 'linux',
+        platform: process.platform,
     };
 }
 
@@ -120,57 +205,67 @@ function detectProcessWindows() {
         const script = `
 $ErrorActionPreference = 'Stop'
 
-$proc = Get-CimInstance Win32_Process |
-    Where-Object { $_.CommandLine -match 'trading_bot\\.bot' } |
-    Select-Object -First 1 ProcessId, CommandLine
+$candidates = Get-CimInstance Win32_Process |
+    Where-Object {
+        $_.CommandLine -and (
+            $_.CommandLine -match 'trading_bot\\.bot' -or
+            $_.CommandLine -match 'trading_bot[\\\\/]bot\\.py'
+        )
+    } |
+    Select-Object ProcessId, CommandLine
 
-if (-not $proc) {
+if (-not $candidates) {
     return
 }
 
-$startTime = $null
+$results = @()
+foreach ($proc in $candidates) {
+    $startTime = $null
 
-try {
-    $startTime = (Get-Process -Id $proc.ProcessId -ErrorAction Stop).StartTime
-} catch {
-    # Fall back to CIM CreationDate only if StartTime is unavailable.
     try {
-        $procById = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $proc.ProcessId) |
-            Select-Object -First 1 CreationDate
-
-        if ($procById -and $procById.CreationDate) {
-            if ($procById.CreationDate -is [datetime]) {
-                $startTime = $procById.CreationDate
-            } else {
-                $startTime = [Management.ManagementDateTimeConverter]::ToDateTime([string]$procById.CreationDate)
-            }
-        }
+        $startTime = (Get-Process -Id $proc.ProcessId -ErrorAction Stop).StartTime
     } catch {
-        $startTime = $null
+        # Fall back to CIM CreationDate only if StartTime is unavailable.
+        try {
+            $procById = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $proc.ProcessId) |
+                Select-Object -First 1 CreationDate
+
+            if ($procById -and $procById.CreationDate) {
+                if ($procById.CreationDate -is [datetime]) {
+                    $startTime = $procById.CreationDate
+                } else {
+                    $startTime = [Management.ManagementDateTimeConverter]::ToDateTime([string]$procById.CreationDate)
+                }
+            }
+        } catch {
+            $startTime = $null
+        }
+    }
+
+    $uptime = 0
+    if ($startTime) {
+        $uptime = [math]::Max(0, [math]::Floor(((Get-Date) - $startTime).TotalSeconds))
+    }
+
+    $results += [PSCustomObject]@{
+        ProcessId = $proc.ProcessId
+        CommandLine = $proc.CommandLine
+        UptimeSeconds = [int]$uptime
     }
 }
 
-$uptime = 0
-if ($startTime) {
-    $uptime = [math]::Max(0, [math]::Floor(((Get-Date) - $startTime).TotalSeconds))
-}
-
-[PSCustomObject]@{
-    ProcessId = $proc.ProcessId
-    CommandLine = $proc.CommandLine
-    UptimeSeconds = [int]$uptime
-} | ConvertTo-Json -Compress
+$results | ConvertTo-Json -Compress
 `;
         const output = execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
         if (!output) {
             throw new Error('No process payload');
         }
 
-        const proc = JSON.parse(output);
-        const uptimeSeconds = Math.max(0, Number(proc.UptimeSeconds || 0));
-        const command = proc.CommandLine || '';
+        const parsed = JSON.parse(output);
+        const processes = Array.isArray(parsed) ? parsed : [parsed];
+        const matched = processes.find((proc) => isBotProcessCommand(proc.CommandLine || ''));
 
-        if (!isBotProcessCommand(command)) {
+        if (!matched) {
             return {
                 running: false,
                 pid: null,
@@ -180,9 +275,12 @@ if ($startTime) {
             };
         }
 
+        const uptimeSeconds = Math.max(0, Number(matched.UptimeSeconds || 0));
+        const command = matched.CommandLine || '';
+
         return {
             running: true,
-            pid: Number(proc.ProcessId),
+            pid: Number(matched.ProcessId),
             uptimeSeconds,
             command,
             platform: 'win32',
