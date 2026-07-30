@@ -420,6 +420,8 @@ except Exception:
     print(json.dumps({'ok': False, 'error': 'mt5_import_failed'}))
     sys.exit(0)
 
+from datetime import datetime
+
 login_raw = os.getenv('MT5_LOGIN', '').strip()
 password = os.getenv('MT5_PASSWORD', '')
 server = os.getenv('MT5_SERVER', '').strip()
@@ -448,6 +450,9 @@ try:
 
     info = mt5.account_info()
     positions = mt5.positions_get() or []
+    now = datetime.now()
+    day_start = datetime(now.year, now.month, now.day)
+    deals = mt5.history_deals_get(day_start, now) or []
 
     balance = float(getattr(info, 'balance', 0.0) or 0.0) if info is not None else 0.0
     open_positions = len(positions)
@@ -455,11 +460,28 @@ try:
     for pos in positions:
         total_volume += abs(float(getattr(pos, 'volume', 0.0) or 0.0))
 
+    pnl_today = 0.0
+    for deal in deals:
+        deal_type = int(getattr(deal, 'type', -1) or -1)
+        if deal_type not in (getattr(mt5, 'DEAL_TYPE_BUY', 0), getattr(mt5, 'DEAL_TYPE_SELL', 1)):
+            continue
+        profit = float(getattr(deal, 'profit', 0.0) or 0.0)
+        commission = float(getattr(deal, 'commission', 0.0) or 0.0)
+        swap = float(getattr(deal, 'swap', 0.0) or 0.0)
+        pnl_today += (profit + commission + swap)
+
+    start_balance = balance - pnl_today
+    pnl_today_pct = 0.0
+    if start_balance > 0:
+        pnl_today_pct = (pnl_today / start_balance) * 100.0
+
     print(json.dumps({
         'ok': True,
         'accountBalanceUsd': balance,
         'openPositions': open_positions,
         'totalVolume': total_volume,
+        'pnlTodayUsd': pnl_today,
+        'pnlTodayPct': pnl_today_pct,
     }))
 finally:
     mt5.shutdown()
@@ -490,6 +512,8 @@ finally:
             accountBalanceUsd: toNumber(parsed.accountBalanceUsd, 0),
             openPositions: toNumber(parsed.openPositions, 0),
             totalVolume: toNumber(parsed.totalVolume, 0),
+            pnlTodayUsd: toNumber(parsed.pnlTodayUsd, 0),
+            pnlTodayPct: toNumber(parsed.pnlTodayPct, 0),
         };
     } catch {
         return null;
@@ -516,13 +540,15 @@ export function buildRuntimeSnapshot() {
     const exposurePct = toNumber(metrics.exposurePct, toNumber(envMap.DASHBOARD_EXPOSURE_PCT, 0));
     const openPositions = liveMt5 ? toNumber(liveMt5.openPositions, stateStats.openPositions) : stateStats.openPositions;
     const totalVolume = liveMt5 ? toNumber(liveMt5.totalVolume, stateStats.totalVolume) : stateStats.totalVolume;
+    const runtimePnlTodayUsd = liveMt5 ? toNumber(liveMt5.pnlTodayUsd, pnlTodayUsd) : pnlTodayUsd;
+    const runtimePnlTodayPct = liveMt5 ? toNumber(liveMt5.pnlTodayPct, pnlTodayPct) : pnlTodayPct;
 
     return {
         ...processState,
         stateDbPath,
         accountBalanceUsd,
-        pnlTodayUsd,
-        pnlTodayPct,
+        pnlTodayUsd: runtimePnlTodayUsd,
+        pnlTodayPct: runtimePnlTodayPct,
         exposurePct,
         openPositions,
         totalVolume,
