@@ -106,7 +106,7 @@ export default function Home() {
         openPositions: 0,
         exposurePct: 0,
         botName: 'Trading Bot',
-        environment: process.env.NODE_ENV || 'development',
+        environment: 'Development',
         exchange: 'MT5',
     });
     const [configValues, setConfigValues] = useState({});
