@@ -82,16 +82,42 @@ function detectProcessLinux() {
 function detectProcessWindows() {
     try {
         const script = `
+$ErrorActionPreference = 'Stop'
+
 $proc = Get-CimInstance Win32_Process |
     Where-Object { $_.CommandLine -match 'trading_bot\\.bot' } |
-    Select-Object -First 1
+    Select-Object -First 1 ProcessId, CommandLine
 
 if (-not $proc) {
     return
 }
 
-$created = [Management.ManagementDateTimeConverter]::ToDateTime($proc.CreationDate)
-$uptime = [math]::Floor(((Get-Date) - $created).TotalSeconds)
+$startTime = $null
+
+try {
+    $startTime = (Get-Process -Id $proc.ProcessId -ErrorAction Stop).StartTime
+} catch {
+    # Fall back to CIM CreationDate only if StartTime is unavailable.
+    try {
+        $procById = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $proc.ProcessId) |
+            Select-Object -First 1 CreationDate
+
+        if ($procById -and $procById.CreationDate) {
+            if ($procById.CreationDate -is [datetime]) {
+                $startTime = $procById.CreationDate
+            } else {
+                $startTime = [Management.ManagementDateTimeConverter]::ToDateTime([string]$procById.CreationDate)
+            }
+        }
+    } catch {
+        $startTime = $null
+    }
+}
+
+$uptime = 0
+if ($startTime) {
+    $uptime = [math]::Max(0, [math]::Floor(((Get-Date) - $startTime).TotalSeconds))
+}
 
 [PSCustomObject]@{
     ProcessId = $proc.ProcessId
