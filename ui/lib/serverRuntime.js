@@ -452,36 +452,50 @@ try:
     positions = mt5.positions_get() or []
     now = datetime.now()
     day_start = datetime(now.year, now.month, now.day)
-    deals = mt5.history_deals_get(day_start, now) or []
+    deals_today = mt5.history_deals_get(day_start, now) or []
+    history_start = datetime(2000, 1, 1)
+    deals_all = mt5.history_deals_get(history_start, now) or []
 
     balance = float(getattr(info, 'balance', 0.0) or 0.0) if info is not None else 0.0
+    floating_pnl = float(getattr(info, 'profit', 0.0) or 0.0) if info is not None else 0.0
     open_positions = len(positions)
     total_volume = 0.0
     for pos in positions:
         total_volume += abs(float(getattr(pos, 'volume', 0.0) or 0.0))
 
-    pnl_today = 0.0
-    for deal in deals:
-        deal_type = int(getattr(deal, 'type', -1) or -1)
-        if deal_type not in (getattr(mt5, 'DEAL_TYPE_BUY', 0), getattr(mt5, 'DEAL_TYPE_SELL', 1)):
-            continue
-        profit = float(getattr(deal, 'profit', 0.0) or 0.0)
-        commission = float(getattr(deal, 'commission', 0.0) or 0.0)
-        swap = float(getattr(deal, 'swap', 0.0) or 0.0)
-        pnl_today += (profit + commission + swap)
+    deal_entry_out = int(getattr(mt5, 'DEAL_ENTRY_OUT', 1))
+    deal_entry_out_by = int(getattr(mt5, 'DEAL_ENTRY_OUT_BY', 3))
 
-    start_balance = balance - pnl_today
+    def realized_from_deals(items):
+        total = 0.0
+        for deal in items:
+            entry = int(getattr(deal, 'entry', -1) or -1)
+            if entry not in (deal_entry_out, deal_entry_out_by):
+                continue
+            profit = float(getattr(deal, 'profit', 0.0) or 0.0)
+            commission = float(getattr(deal, 'commission', 0.0) or 0.0)
+            swap = float(getattr(deal, 'swap', 0.0) or 0.0)
+            total += (profit + commission + swap)
+        return total
+
+    pnl_today_realized = realized_from_deals(deals_today)
+    pnl_total_realized = realized_from_deals(deals_all)
+    pnl_total = pnl_total_realized + floating_pnl
+
+    start_balance = balance - pnl_today_realized
     pnl_today_pct = 0.0
     if start_balance > 0:
-        pnl_today_pct = (pnl_today / start_balance) * 100.0
+        pnl_today_pct = (pnl_today_realized / start_balance) * 100.0
 
     print(json.dumps({
         'ok': True,
         'accountBalanceUsd': balance,
         'openPositions': open_positions,
         'totalVolume': total_volume,
-        'pnlTodayUsd': pnl_today,
+        'pnlTodayUsd': pnl_today_realized,
         'pnlTodayPct': pnl_today_pct,
+        'totalPnlUsd': pnl_total,
+        'floatingPnlUsd': floating_pnl,
     }))
 finally:
     mt5.shutdown()
@@ -514,6 +528,8 @@ finally:
             totalVolume: toNumber(parsed.totalVolume, 0),
             pnlTodayUsd: toNumber(parsed.pnlTodayUsd, 0),
             pnlTodayPct: toNumber(parsed.pnlTodayPct, 0),
+            totalPnlUsd: toNumber(parsed.totalPnlUsd, 0),
+            floatingPnlUsd: toNumber(parsed.floatingPnlUsd, 0),
         };
     } catch {
         return null;
@@ -537,16 +553,19 @@ export function buildRuntimeSnapshot() {
         : toNumber(metrics.accountBalanceUsd, toNumber(envMap.DASHBOARD_BALANCE_USD, 0));
     const pnlTodayUsd = toNumber(metrics.pnlTodayUsd, toNumber(envMap.DASHBOARD_PNL_TODAY_USD, 0));
     const pnlTodayPct = toNumber(metrics.pnlTodayPct, toNumber(envMap.DASHBOARD_PNL_TODAY_PCT, 0));
+    const totalPnlUsd = toNumber(metrics.totalPnlUsd, toNumber(envMap.DASHBOARD_TOTAL_PNL_USD, pnlTodayUsd));
     const exposurePct = toNumber(metrics.exposurePct, toNumber(envMap.DASHBOARD_EXPOSURE_PCT, 0));
     const openPositions = liveMt5 ? toNumber(liveMt5.openPositions, stateStats.openPositions) : stateStats.openPositions;
     const totalVolume = liveMt5 ? toNumber(liveMt5.totalVolume, stateStats.totalVolume) : stateStats.totalVolume;
     const runtimePnlTodayUsd = liveMt5 ? toNumber(liveMt5.pnlTodayUsd, pnlTodayUsd) : pnlTodayUsd;
     const runtimePnlTodayPct = liveMt5 ? toNumber(liveMt5.pnlTodayPct, pnlTodayPct) : pnlTodayPct;
+    const runtimeTotalPnlUsd = liveMt5 ? toNumber(liveMt5.totalPnlUsd, totalPnlUsd) : totalPnlUsd;
 
     return {
         ...processState,
         stateDbPath,
         accountBalanceUsd,
+        totalPnlUsd: runtimeTotalPnlUsd,
         pnlTodayUsd: runtimePnlTodayUsd,
         pnlTodayPct: runtimePnlTodayPct,
         exposurePct,

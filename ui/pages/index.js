@@ -70,6 +70,7 @@ export default function Home() {
         running: false,
         uptimeSeconds: 0,
         accountBalanceUsd: 0,
+        totalPnlUsd: 0,
         pnlTodayUsd: 0,
         pnlTodayPct: 0,
         openPositions: 0,
@@ -204,7 +205,7 @@ export default function Home() {
                     </article>
                     <article className="card panel-animate delay-3">
                         <p className="card-label">Total PnL</p>
-                        <p className={runtime.pnlTodayUsd >= 0 ? 'card-value ok' : 'card-value bad'}>{formatUsd(runtime.pnlTodayUsd)}</p>
+                        <p className={runtime.totalPnlUsd >= 0 ? 'card-value ok' : 'card-value bad'}>{formatUsd(runtime.totalPnlUsd)}</p>
                         <p className="card-meta">Today: {formatPct(runtime.pnlTodayPct)}</p>
                     </article>
                     <article className="card panel-animate delay-4">

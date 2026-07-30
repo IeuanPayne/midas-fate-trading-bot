@@ -224,3 +224,4 @@ __marimo__/
 package-lock.json
 .next/
 node_modules/
+.env.production
