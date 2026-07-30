@@ -1,4 +1,4 @@
-import { exec } from 'child_process';
+import { buildRuntimeSnapshot } from '../../lib/serverRuntime';
 
 export default function handler(req, res) {
     if (req.method !== 'GET') {
@@ -6,8 +6,6 @@ export default function handler(req, res) {
         return;
     }
 
-    exec('ps -ef | grep -v grep | grep -E "python -m trading_bot.bot|uvicorn"', (error, stdout) => {
-        const running = Boolean(stdout && stdout.includes('trading_bot.bot'));
-        res.status(200).json({ running });
-    });
+    const snapshot = buildRuntimeSnapshot();
+    res.status(200).json(snapshot);
 }

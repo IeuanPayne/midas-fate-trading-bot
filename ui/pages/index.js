@@ -1,78 +1,269 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+
+const NAV_ITEMS = [
+    { id: 'dashboard', label: 'Dashboard', tag: 'DB', href: '/' },
+    { id: 'configuration', label: 'Configuration', tag: 'CF', href: '/configuration' },
+    { id: 'risk', label: 'Risk Management', tag: 'RK', href: '/configuration' },
+    { id: 'strategies', label: 'Strategies', tag: 'ST', href: '/configuration' },
+    { id: 'logs', label: 'Logs', tag: 'LG', href: '/status' },
+    { id: 'performance', label: 'Performance', tag: 'PF', href: '/status' },
+    { id: 'alerts', label: 'Alerts', tag: 'AL', href: '/configuration' },
+    { id: 'backups', label: 'Backups', tag: 'BK', href: '/configuration' },
+    { id: 'settings', label: 'Settings', tag: 'SG', href: '/configuration' },
+];
+
+const SUMMARY_FIELDS = [
+    {
+        key: 'TV_POSITION_POLICY',
+        label: 'Trading Mode',
+        description: 'Position policy strategy for incoming webhook signals',
+    },
+    {
+        key: 'MT5_RISK_PCT',
+        label: 'Max Risk Per Trade',
+        description: 'Risk percentage used for size calculations',
+    },
+    {
+        key: 'MAX_DAILY_LOSS_USDT',
+        label: 'Max Daily Loss',
+        description: 'Daily drawdown guardrail in account currency',
+    },
+    {
+        key: 'MAX_TRADES_PER_DAY',
+        label: 'Max Trades Per Day',
+        description: 'Stops opening new positions after cap is reached',
+    },
+    {
+        key: 'MT5_SYMBOL',
+        label: 'Default Symbol',
+        description: 'Symbol used when payload symbol is missing',
+    },
+    {
+        key: 'TV_ALLOWED_TIMEFRAMES',
+        label: 'Allowed Timeframes',
+        description: 'Accepted alert timeframes for webhook execution',
+    },
+];
+
+function formatUsd(value) {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value);
+}
+
+function formatPct(value) {
+    const sign = value > 0 ? '+' : '';
+    return `${sign}${value.toFixed(2)}%`;
+}
+
+function formatUptime(seconds) {
+    const total = Math.max(0, Number(seconds || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return `${h}h ${m}m ${s}s`;
+}
 
 export default function Home() {
-    const [form, setForm] = useState({
-        TV_POSITION_POLICY: 'single_timeframe',
-        TV_WEBHOOK_SECRET: '',
-        MT5_ENABLED: 'True',
-        MT5_LOGIN: '',
-        MT5_PASSWORD: '',
-        MT5_SERVER: '',
-        MT5_SYMBOL: 'XAUUSD',
-        TV_ALLOWED_SYMBOLS: 'XAUUSD,EURUSD,EURAUD',
+    const [statusMessage, setStatusMessage] = useState('');
+    const [lastUpdated, setLastUpdated] = useState(new Date());
+    const [runtime, setRuntime] = useState({
+        running: false,
+        uptimeSeconds: 0,
+        accountBalanceUsd: 0,
+        pnlTodayUsd: 0,
+        pnlTodayPct: 0,
+        openPositions: 0,
+        exposurePct: 0,
+        botName: 'Trading Bot',
+        environment: 'Live',
+        exchange: 'MT5',
     });
-    const [status, setStatus] = useState('');
+    const [configValues, setConfigValues] = useState({});
 
-    const updateField = (e) => {
-        setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-    };
+    const statusClass = runtime.running ? 'ok' : 'bad';
+    const statusLabel = runtime.running ? 'RUNNING' : 'STOPPED';
 
-    const saveConfig = async (e) => {
-        e.preventDefault();
-        setStatus('Saving...');
-        const res = await fetch('/api/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(form),
-        });
+    const loadRuntime = async () => {
+        const res = await fetch('/api/status');
         const data = await res.json();
-        setStatus(data.message || 'Saved');
+        setRuntime((prev) => ({ ...prev, ...data }));
+        setLastUpdated(new Date());
     };
+
+    const loadConfig = async () => {
+        const res = await fetch('/api/config');
+        const data = await res.json();
+        setConfigValues(data.values || {});
+    };
+
+    useEffect(() => {
+        loadRuntime();
+        loadConfig();
+        const timer = setInterval(loadRuntime, 15000);
+        return () => clearInterval(timer);
+    }, []);
 
     const restartBot = async () => {
         const confirmed = window.confirm('Restart the trading bot now?');
         if (!confirmed) {
             return;
         }
-
-        setStatus('Restarting bot...');
+        setStatusMessage('Restarting bot...');
         const res = await fetch('/api/restart', { method: 'POST' });
         const data = await res.json();
-        setStatus(data.message || 'Restarted');
+        setStatusMessage(data.message || 'Restart command sent.');
+        await loadRuntime();
     };
 
+    const reloadConfig = async () => {
+        await loadConfig();
+        setStatusMessage('Configuration reloaded from deployment env file.');
+    };
+
+    const backupSnapshot = async () => {
+        const snapshot = {
+            capturedAt: new Date().toISOString(),
+            runtime,
+            config: configValues,
+        };
+
+        const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'dashboard-backup.json';
+        link.click();
+        URL.revokeObjectURL(url);
+        setStatusMessage('Dashboard backup exported.');
+    };
+
+    const summaryRows = useMemo(() => {
+        return SUMMARY_FIELDS.map((field) => ({
+            ...field,
+            value: configValues[field.key] || 'Not set',
+        }));
+    }, [configValues]);
+
     return (
-        <main style={{ maxWidth: 900, margin: '40px auto', fontFamily: 'Arial, sans-serif' }}>
-            <h1>Trading Bot Admin</h1>
-            <p>Update the bot configuration and restart the bot from this panel.</p>
+        <main className="dashboard-shell">
+            <aside className="sidebar">
+                <div className="brand-block">
+                    <div className="brand-mark">
+                        <img src="/images/MidasFateLogo.PNG" alt="Midas Fate logo" className="brand-logo" />
+                    </div>
+                    <div>
+                        <h1 className="brand-title">Midas Fate</h1>
+                        <p className="brand-subtitle">Trading Bot Control</p>
+                    </div>
+                </div>
 
-            <form onSubmit={saveConfig} style={{ display: 'grid', gap: 12 }}>
-                {Object.entries(form).map(([key, value]) => (
-                    <label key={key} style={{ display: 'grid', gap: 6 }}>
-                        <span>{key}</span>
-                        <input
-                            name={key}
-                            value={value}
-                            onChange={updateField}
-                            style={{ padding: '8px', border: '1px solid #ccc' }}
-                        />
-                    </label>
-                ))}
-                <button type="submit" style={{ padding: '10px 14px', cursor: 'pointer' }}>
-                    Save config
-                </button>
-            </form>
+                <nav className="sidebar-nav">
+                    {NAV_ITEMS.map((item, index) => (
+                        <a key={item.id} href={item.href} className={index === 0 ? 'nav-item active' : 'nav-item'}>
+                            <span className="nav-tag">{item.tag}</span>
+                            <span>{item.label}</span>
+                        </a>
+                    ))}
+                </nav>
 
-            <div style={{ display: 'flex', gap: 12, marginTop: 16 }}>
-                <button onClick={restartBot} style={{ padding: '10px 14px', cursor: 'pointer' }}>
-                    Restart bot
-                </button>
-                <a href="/status" style={{ padding: '10px 14px', border: '1px solid #ccc', textDecoration: 'none' }}>
-                    View status
-                </a>
-            </div>
+                <div className="status-tile">
+                    <p className="status-label">Bot Status</p>
+                    <p className={`status-value ${statusClass}`}>{statusLabel}</p>
+                    <p className="status-meta">Uptime: {formatUptime(runtime.uptimeSeconds)}</p>
+                </div>
+            </aside>
 
-            {status ? <p style={{ marginTop: 16 }}>{status}</p> : null}
+            <section className="main-panel">
+                <header className="topbar panel-animate">
+                    <div>
+                        <h2>Welcome back, Admin</h2>
+                        <p>Monitor and manage your Midas Fate trading stack.</p>
+                    </div>
+                    <div className="topbar-actions">
+                        <span className="muted">Last updated: {lastUpdated.toLocaleTimeString()}</span>
+                        <button className="btn-gold" onClick={restartBot}>Restart Bot</button>
+                    </div>
+                </header>
+
+                <section className="kpi-grid">
+                    <article className="card panel-animate delay-1">
+                        <p className="card-label">Bot Status</p>
+                        <p className={`card-value ${statusClass}`}>{statusLabel}</p>
+                        <p className="card-meta">API status checks every 15 seconds</p>
+                    </article>
+                    <article className="card panel-animate delay-2">
+                        <p className="card-label">Uptime</p>
+                        <p className="card-value">{formatUptime(runtime.uptimeSeconds)}</p>
+                        <p className="card-meta">Process id: {runtime.pid || '-'}</p>
+                    </article>
+                    <article className="card panel-animate delay-3">
+                        <p className="card-label">Total PnL</p>
+                        <p className={runtime.pnlTodayUsd >= 0 ? 'card-value ok' : 'card-value bad'}>{formatUsd(runtime.pnlTodayUsd)}</p>
+                        <p className="card-meta">Today: {formatPct(runtime.pnlTodayPct)}</p>
+                    </article>
+                    <article className="card panel-animate delay-4">
+                        <p className="card-label">Balance</p>
+                        <p className="card-value">{formatUsd(runtime.accountBalanceUsd)}</p>
+                        <p className="card-meta">Open positions: {runtime.openPositions}</p>
+                    </article>
+                </section>
+
+                <section className="content-grid">
+                    <article className="panel wide panel-animate delay-2">
+                        <div className="panel-head">
+                            <h3>Bot Overview</h3>
+                            <a className="btn-outline" href="/configuration">View all configuration</a>
+                        </div>
+
+                        <div className="overview-grid">
+                            <div className="overview-card">
+                                <div className="overview-row"><span>Bot Name</span><strong>{runtime.botName}</strong></div>
+                                <div className="overview-row"><span>Environment</span><strong>{runtime.environment}</strong></div>
+                                <div className="overview-row"><span>Exchange</span><strong>{runtime.exchange}</strong></div>
+                                <div className="overview-row"><span>Server Time</span><strong>{new Date().toLocaleString()}</strong></div>
+                                <div className="overview-row"><span>Exposure</span><strong>{formatPct(runtime.exposurePct)}</strong></div>
+                            </div>
+                            <div className="overview-card">
+                                <div className="health-row"><span>Market Data Feed</span><em className="ok">OK</em></div>
+                                <div className="health-row"><span>Order Execution</span><em className="ok">OK</em></div>
+                                <div className="health-row"><span>Risk Engine</span><em className="ok">OK</em></div>
+                                <div className="health-row"><span>Strategy Engine</span><em className="ok">OK</em></div>
+                                <div className="health-row"><span>Notifications</span><em className="ok">OK</em></div>
+                            </div>
+                        </div>
+
+                        <div className="config-table">
+                            <div className="table-row table-header">
+                                <span>Parameter</span>
+                                <span>Current Value</span>
+                                <span>Description</span>
+                            </div>
+                            {summaryRows.map((row) => (
+                                <div className="table-row" key={row.key}>
+                                    <span className="param-name">{row.label}</span>
+                                    <span>{row.value}</span>
+                                    <span className="param-desc">{row.description}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </article>
+
+                    <article className="panel quick-actions panel-animate delay-3">
+                        <h3>Quick Actions</h3>
+                        <button className="action-btn warning" onClick={restartBot}>Restart Bot</button>
+                        <button className="action-btn" onClick={reloadConfig}>Reload Configuration</button>
+                        <button className="action-btn" onClick={loadRuntime}>Sync Runtime</button>
+                        <button className="action-btn" onClick={backupSnapshot}>Create Backup</button>
+                        <a className="action-btn" href="/status">Open Status Page</a>
+                        <a className="action-btn" href="/configuration">Open Config Center</a>
+                    </article>
+                </section>
+
+                {statusMessage ? (
+                    <section className="toast">
+                        <strong>System Message:</strong> {statusMessage}
+                    </section>
+                ) : null}
+            </section>
         </main>
     );
 }

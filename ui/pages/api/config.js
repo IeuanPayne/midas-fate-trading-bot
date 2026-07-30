@@ -1,13 +1,21 @@
 import fs from 'fs';
 import path from 'path';
+import { getDeploymentEnvPath, parseEnvFile } from '../../lib/serverRuntime';
 
 export default function handler(req, res) {
-    if (req.method !== 'POST') {
+    if (req.method !== 'POST' && req.method !== 'GET') {
         res.status(405).json({ message: 'Method not allowed' });
         return;
     }
 
-    const envPath = path.join(process.cwd(), '..', 'deployment', 'env', '.env.production');
+    const envPath = getDeploymentEnvPath();
+
+    if (req.method === 'GET') {
+        const values = parseEnvFile(envPath);
+        res.status(200).json({ values });
+        return;
+    }
+
     const lines = [];
 
     if (fs.existsSync(envPath)) {

@@ -3,8 +3,8 @@ import { NextResponse } from 'next/server';
 const PROTECTED_PATHS = ['/', '/status'];
 
 function unauthorized() {
-    const response = new NextResponse('Unauthorized', { status: 401 });
-    response.headers.set('WWW-Authenticate', 'Basic realm="Admin"');
+    const response = new NextResponse('Unauthorized: Midas Fate Admin', { status: 401 });
+    response.headers.set('WWW-Authenticate', 'Basic realm="Midas Fate Admin"');
     return response;
 }
 
