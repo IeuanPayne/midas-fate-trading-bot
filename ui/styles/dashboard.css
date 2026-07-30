@@ -803,29 +803,112 @@ a {
 
 @media (max-width: 760px) {
     .dashboard-shell {
-        padding: 12px;
+        padding: 10px;
+        gap: 12px;
     }
 
     .sidebar {
         grid-template-columns: 1fr;
+        gap: 12px;
+        padding: 12px;
+        border-radius: 14px;
+    }
+
+    .brand-block {
+        gap: 10px;
+    }
+
+    .brand-mark {
+        width: 52px;
+        height: 52px;
+        border-radius: 12px;
+    }
+
+    .brand-title {
+        font-size: 1.05rem;
+    }
+
+    .brand-subtitle {
+        font-size: 0.82rem;
     }
 
     .sidebar-nav {
         grid-column: auto;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: thin;
+        padding-bottom: 4px;
+    }
+
+    .sidebar-nav::-webkit-scrollbar {
+        height: 6px;
+    }
+
+    .sidebar-nav::-webkit-scrollbar-thumb {
+        background: rgba(235, 190, 74, 0.28);
+        border-radius: 999px;
+    }
+
+    .nav-item {
+        flex: 0 0 auto;
+        padding: 8px 10px;
+        border-radius: 999px;
+    }
+
+    .nav-tag {
+        width: 22px;
+        height: 22px;
+        font-size: 0.68rem;
+        border-radius: 7px;
     }
 
     .status-tile {
         grid-column: auto;
+        padding: 12px;
     }
 
     .topbar {
         display: grid;
         gap: 10px;
+        padding: 14px;
+    }
+
+    .topbar h2 {
+        font-size: 1.1rem;
+        line-height: 1.25;
+    }
+
+    .topbar p {
+        margin-top: 6px;
+        font-size: 0.92rem;
     }
 
     .topbar-actions {
         justify-items: start;
+        width: 100%;
+    }
+
+    .topbar-actions .btn-gold,
+    .topbar-actions .btn-outline,
+    .status-actions .btn-gold,
+    .status-actions .btn-outline,
+    .status-actions .action-btn {
+        width: 100%;
+        text-align: center;
+    }
+
+    .panel,
+    .card,
+    .status-card,
+    .config-page-card {
+        padding: 13px;
+        border-radius: 14px;
+    }
+
+    .panel h3 {
+        font-size: 1.02rem;
     }
 
     .kpi-grid {
@@ -847,6 +930,10 @@ a {
         grid-template-columns: 1fr;
     }
 
+    .status-metrics div {
+        padding: 9px;
+    }
+
     .users-toolbar {
         grid-template-columns: 1fr;
     }
@@ -861,6 +948,11 @@ a {
 
     .config-page-header {
         display: grid;
+    }
+
+    .status-actions {
+        display: grid;
+        grid-template-columns: 1fr;
     }
 
     .login-card {
