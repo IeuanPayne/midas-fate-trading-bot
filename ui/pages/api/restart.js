@@ -1,9 +1,26 @@
 import { exec } from 'child_process';
 import path from 'path';
 
-export default function handler(req, res) {
+import { readSessionCookie, verifySessionToken } from '../../lib/auth.js';
+
+export default async function handler(req, res) {
     if (req.method !== 'POST') {
         res.status(405).json({ message: 'Method not allowed' });
+        return;
+    }
+
+    const token = readSessionCookie({
+        cookies: {
+            get: (name) => ({ value: req.cookies?.[name] || '' }),
+        },
+    });
+    const session = await verifySessionToken(token);
+    if (!session) {
+        res.status(401).json({ message: 'Authentication required.' });
+        return;
+    }
+    if (session.role !== 'admin') {
+        res.status(403).json({ message: 'Admin access required.' });
         return;
     }
 

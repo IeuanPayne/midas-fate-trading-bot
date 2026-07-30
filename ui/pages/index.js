@@ -165,6 +165,11 @@ export default function Home() {
     }, []);
 
     const restartBot = async () => {
+        if (!isAdmin) {
+            setStatusMessage('Admin access required to restart the bot.');
+            return;
+        }
+
         const confirmed = window.confirm('Restart the trading bot now?');
         if (!confirmed) {
             return;
@@ -253,7 +258,7 @@ export default function Home() {
                     </div>
                     <div className="topbar-actions">
                         <span className="muted">Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '--:--:--'}</span>
-                        <button className="btn-gold" onClick={restartBot}>Restart Bot</button>
+                        {isAdmin ? <button className="btn-gold" onClick={restartBot}>Restart Bot</button> : null}
                         <button
                             className="btn-outline"
                             onClick={async () => {
@@ -361,7 +366,7 @@ export default function Home() {
 
                     <article className="panel quick-actions panel-animate delay-3">
                         <h3>Quick Actions</h3>
-                        <button className="action-btn warning" onClick={restartBot}>Restart Bot</button>
+                        {isAdmin ? <button className="action-btn warning" onClick={restartBot}>Restart Bot</button> : null}
                         <button className="action-btn" onClick={reloadConfig}>Reload Configuration</button>
                         <button className="action-btn" onClick={loadRuntime}>Sync Runtime</button>
                         <button className="action-btn" onClick={backupSnapshot}>Create Backup</button>
