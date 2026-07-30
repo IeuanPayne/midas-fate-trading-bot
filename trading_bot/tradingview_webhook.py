@@ -455,14 +455,18 @@ def process_tradingview_signal(
 
 
 def _run_position_management_pass(
-    connector_factories: list[Callable[[], MT5Connector]] | None,
+    connector_factory: Callable[[], MT5Connector] | None = None,
+    *,
     settings: WebhookTradeSettings,
+    connector_factories: list[Callable[[], MT5Connector]] | None = None,
 ) -> int:
     state_store = TradingStateStore(settings.state_file)
     positions = (state_store.load().get("positions") or {}).items()
     managed_count = 0
 
     factories = list(connector_factories or [])
+    if connector_factory is not None and not factories:
+        factories = [connector_factory]
     if not factories:
         return 0
 
