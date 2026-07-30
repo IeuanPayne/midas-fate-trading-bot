@@ -40,26 +40,6 @@ export function parseEnvFile(envPath) {
     return result;
 }
 
-function parseWindowsCreationDate(raw) {
-    if (!raw || raw.length < 14) {
-        return null;
-    }
-
-    const normalized = raw.replace(/\..*/, '');
-    const year = Number(normalized.slice(0, 4));
-    const month = Number(normalized.slice(4, 6)) - 1;
-    const day = Number(normalized.slice(6, 8));
-    const hour = Number(normalized.slice(8, 10));
-    const minute = Number(normalized.slice(10, 12));
-    const second = Number(normalized.slice(12, 14));
-
-    if ([year, month, day, hour, minute, second].some((v) => Number.isNaN(v))) {
-        return null;
-    }
-
-    return new Date(Date.UTC(year, month, day, hour, minute, second));
-}
-
 function detectProcessLinux() {
     try {
         const output = execFileSync('bash', ['-lc', 'ps -eo pid,etimes,command'], { encoding: 'utf8' });
@@ -101,15 +81,31 @@ function detectProcessLinux() {
 
 function detectProcessWindows() {
     try {
-        const script = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'trading_bot\\.bot' } | Select-Object -First 1 ProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress";
+        const script = `
+$proc = Get-CimInstance Win32_Process |
+    Where-Object { $_.CommandLine -match 'trading_bot\\.bot' } |
+    Select-Object -First 1
+
+if (-not $proc) {
+    return
+}
+
+$created = [Management.ManagementDateTimeConverter]::ToDateTime($proc.CreationDate)
+$uptime = [math]::Floor(((Get-Date) - $created).TotalSeconds)
+
+[PSCustomObject]@{
+    ProcessId = $proc.ProcessId
+    CommandLine = $proc.CommandLine
+    UptimeSeconds = [int]$uptime
+} | ConvertTo-Json -Compress
+`;
         const output = execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
         if (!output) {
             throw new Error('No process payload');
         }
 
         const proc = JSON.parse(output);
-        const startedAt = parseWindowsCreationDate(proc.CreationDate);
-        const uptimeSeconds = startedAt ? Math.max(0, Math.floor((Date.now() - startedAt.getTime()) / 1000)) : 0;
+        const uptimeSeconds = Math.max(0, Number(proc.UptimeSeconds || 0));
 
         return {
             running: true,
