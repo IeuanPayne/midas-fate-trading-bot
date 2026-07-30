@@ -1,5 +1,6 @@
 import json
 import os
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -129,8 +130,67 @@ MT5_LOGIN = os.getenv("MT5_LOGIN")
 MT5_PASSWORD = os.getenv("MT5_PASSWORD")
 MT5_SERVER = os.getenv("MT5_SERVER")
 MT5_TERMINAL_PATH = os.getenv("MT5_TERMINAL_PATH")
+MT5_ACCOUNT = os.getenv("MT5_ACCOUNT", "").strip()
+MT5_DEFAULT_ACCOUNT = os.getenv("MT5_DEFAULT_ACCOUNT", MT5_ACCOUNT).strip()
+MT5_ACCOUNT_PROFILES = _as_json_dict(os.getenv("MT5_ACCOUNT_PROFILES"))
+MT5_ACCOUNTS = _as_csv_list(os.getenv("MT5_ACCOUNTS") or os.getenv("MT5_ACCOUNT") or os.getenv("MT5_DEFAULT_ACCOUNT"))
 MT5_SYMBOL = os.getenv("MT5_SYMBOL", "BTCUSD")
 MT5_STATE_FILE = os.getenv("MT5_STATE_FILE", "mt5_trading_state.db")
+
+
+def resolve_mt5_account(
+    account_name: str | None = None,
+    *,
+    login: str | int | None = None,
+    password: str | None = None,
+    server: str | None = None,
+    terminal_path: str | None = None,
+) -> dict[str, Any]:
+    """Resolve MT5 login credentials from either named profiles or legacy single-account env vars."""
+    selected_account = (account_name or MT5_ACCOUNT or MT5_DEFAULT_ACCOUNT or "").strip()
+
+    if selected_account:
+        profile = MT5_ACCOUNT_PROFILES.get(selected_account)
+        if isinstance(profile, dict):
+            return {
+                "account": selected_account,
+                "login": profile.get("login", login),
+                "password": profile.get("password", password),
+                "server": profile.get("server", server),
+                "terminal_path": profile.get("terminal_path", terminal_path),
+            }
+
+    return {
+        "account": selected_account or None,
+        "login": login if login is not None else MT5_LOGIN,
+        "password": password if password is not None else MT5_PASSWORD,
+        "server": server if server is not None else MT5_SERVER,
+        "terminal_path": terminal_path if terminal_path is not None else MT5_TERMINAL_PATH,
+    }
+
+
+def resolve_mt5_accounts(account_names: str | list[str] | None = None) -> list[dict[str, Any]]:
+    """Resolve one or more MT5 accounts from explicit names, a CSV list, or profile defaults."""
+    if isinstance(account_names, str):
+        requested = [item.strip() for item in account_names.split(",") if item.strip()]
+    elif isinstance(account_names, (list, tuple, set)):
+        requested = [str(item).strip() for item in account_names if str(item).strip()]
+    else:
+        requested = []
+
+    if not requested:
+        requested = list(MT5_ACCOUNTS or [])
+
+    if not requested:
+        if MT5_ACCOUNT or MT5_DEFAULT_ACCOUNT:
+            requested = [str(MT5_ACCOUNT or MT5_DEFAULT_ACCOUNT).strip()]
+        elif MT5_ACCOUNT_PROFILES:
+            requested = list(MT5_ACCOUNT_PROFILES.keys())
+
+    if not requested:
+        return [resolve_mt5_account(None)]
+
+    return [resolve_mt5_account(name) for name in requested]
 
 
 def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None:
@@ -147,8 +207,14 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
     if mode in ("mt5", "tv-webhook"):
         if not MT5_ENABLED:
             raise ValueError("MT5 mode requires MT5_ENABLED=True")
-        if not MT5_LOGIN or not MT5_PASSWORD or not MT5_SERVER:
-            raise ValueError("MT5 mode requires MT5_LOGIN, MT5_PASSWORD and MT5_SERVER")
+        resolved_accounts = resolve_mt5_accounts()
+        if not any(
+            account.get("login") and account.get("password") and account.get("server")
+            for account in resolved_accounts
+        ):
+            raise ValueError(
+                "MT5 mode requires MT5_LOGIN/MT5_PASSWORD/MT5_SERVER or a named profile via MT5_ACCOUNT_PROFILES and MT5_ACCOUNT"
+            )
         if order_pct <= 0 or order_pct > 1:
             raise ValueError("order-pct must be in (0, 1], where 0.01 means 1%")
         if stop_pips <= 0:

@@ -292,6 +292,15 @@ a {
     overflow: hidden;
 }
 
+.config-table-scroll {
+    max-height: 340px;
+    overflow: auto;
+}
+
+.config-section-spacer {
+    height: 16px;
+}
+
 .table-row {
     display: grid;
     grid-template-columns: 1.2fr 1fr 1.6fr;

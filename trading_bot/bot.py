@@ -3,6 +3,7 @@ import json
 
 from loguru import logger
 
+from . import config
 from .backtest import ema_channel_backtest
 from .binance_connector import BinanceConnector
 from .config import (
@@ -17,6 +18,7 @@ from .config import (
     MAX_PCT_PER_TRADE,
     MAX_SPREAD_PIPS,
     MODELED_SPREAD_PIPS,
+    MT5_ACCOUNT,
     MT5_ALLOW_MULTIPLE_POSITIONS,
     MT5_ATR_PERIOD,
     MT5_AUTO_MAGIC,
@@ -24,6 +26,7 @@ from .config import (
     MT5_BREAK_EVEN_ENABLED,
     MT5_BREAK_EVEN_OFFSET_PIPS,
     MT5_BREAK_EVEN_TRIGGER_PIPS,
+    MT5_DEFAULT_ACCOUNT,
     MT5_DYNAMIC_SLTP,
     MT5_ENTRY_ON_TOUCH,
     MT5_LOGIN,
@@ -104,6 +107,29 @@ def _mask_secret(value: str) -> str:
     return f"{raw[:4]}...{raw[-4:]}"
 
 
+def _build_mt5_connector(args: argparse.Namespace, magic: int, account: dict[str, object] | None = None) -> MT5Connector:
+    resolved = account or config.resolve_mt5_account(
+        account_name=args.mt5_account or None,
+        login=MT5_LOGIN,
+        password=MT5_PASSWORD,
+        server=MT5_SERVER,
+        terminal_path=MT5_TERMINAL_PATH,
+    )
+    return MT5Connector(
+        login=int(resolved["login"] or "0"),
+        password=str(resolved["password"] or ""),
+        server=str(resolved["server"] or ""),
+        terminal_path=str(resolved.get("terminal_path") or "") or None,
+        deviation=args.slippage,
+        magic=magic,
+    )
+
+
+def _build_mt5_account_plan(args: argparse.Namespace) -> list[dict[str, object]]:
+    requested_accounts = [args.mt5_account] if args.mt5_account else None
+    return config.resolve_mt5_accounts(requested_accounts)
+
+
 def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTradeSettings) -> None:
     allowed_timeframes = [item.strip() for item in str(args.tv_allowed_timeframes).split(",") if item.strip()]
     allowed_source_ips = [item.strip() for item in str(args.tv_allowed_source_ips).split(",") if item.strip()]
@@ -152,9 +178,10 @@ def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTr
         args.allow_multiple_positions,
     )
     logger.info(
-        "TVWebhook state config: state_file={} secret={} mt5_login={} mt5_server={} mt5_symbol={}",
+        "TVWebhook state config: state_file={} secret={} mt5_account={} mt5_login={} mt5_server={} mt5_symbol={}",
         args.state_file,
         _mask_secret(str(args.tv_secret)),
+        str(args.mt5_account or MT5_ACCOUNT or MT5_DEFAULT_ACCOUNT or "<default>"),
         str(MT5_LOGIN or "<empty>"),
         str(MT5_SERVER or "<empty>"),
         str(MT5_SYMBOL or args.symbol),
@@ -321,6 +348,7 @@ def main():
     parser.add_argument("--stop-pips", type=float, default=0.7)
     parser.add_argument("--disable-oco", action="store_true")
     parser.add_argument("--state-file", default=MT5_STATE_FILE)
+    parser.add_argument("--mt5-account", default=MT5_ACCOUNT or MT5_DEFAULT_ACCOUNT or None)
     parser.add_argument("--tv-host", default=TV_WEBHOOK_HOST)
     parser.add_argument("--tv-port", type=int, default=TV_WEBHOOK_PORT)
     parser.add_argument("--tv-path", default=TV_WEBHOOK_PATH)
@@ -372,14 +400,7 @@ def main():
         )
     elif args.mode == "mt5":
         magic = _effective_magic(args.interval, args.base_magic, args.auto_magic)
-        connector = MT5Connector(
-            login=int(MT5_LOGIN or "0"),
-            password=MT5_PASSWORD or "",
-            server=MT5_SERVER or "",
-            terminal_path=MT5_TERMINAL_PATH,
-            deviation=args.slippage,
-            magic=magic,
-        )
+        connector = _build_mt5_connector(args, magic)
         try:
             connector.connect()
             run_mt5_trade(
@@ -446,14 +467,10 @@ def main():
         magic = _effective_magic(args.interval, args.base_magic, args.auto_magic)
 
         def _connector_factory() -> MT5Connector:
-            return MT5Connector(
-                login=int(MT5_LOGIN or "0"),
-                password=MT5_PASSWORD or "",
-                server=MT5_SERVER or "",
-                terminal_path=MT5_TERMINAL_PATH,
-                deviation=args.slippage,
-                magic=magic,
-            )
+            accounts = _build_mt5_account_plan(args)
+            if not accounts:
+                return _build_mt5_connector(args, magic, account=None)
+            return _build_mt5_connector(args, magic, account=accounts[0])
 
         settings = WebhookTradeSettings(
             state_file=args.state_file,
@@ -497,6 +514,7 @@ def main():
             path=args.tv_path,
             secret=args.tv_secret,
             connector_factory=_connector_factory,
+            connector_factories=[_connector_factory],
             settings=settings,
             allowed_symbols=TV_ALLOWED_SYMBOLS,
             allowed_timeframes=[item.strip() for item in str(args.tv_allowed_timeframes).split(",") if item.strip()],

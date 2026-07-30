@@ -62,6 +62,26 @@ function formatUptime(seconds) {
     return `${h}h ${m}m ${s}s`;
 }
 
+function prettyLabel(key) {
+    return key.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (x) => x.toUpperCase());
+}
+
+function maskConfigValue(key, value) {
+    if (!value && value !== 0) {
+        return 'Not set';
+    }
+
+    if (/(PASSWORD|SECRET|TOKEN|KEY)/i.test(key)) {
+        const text = String(value);
+        if (!text) {
+            return 'Not set';
+        }
+        return text.length > 4 ? `${text.slice(0, 2)}••••${text.slice(-2)}` : '••••';
+    }
+
+    return String(value);
+}
+
 export default function Home() {
     const [statusMessage, setStatusMessage] = useState('');
     const [lastUpdated, setLastUpdated] = useState(null);
@@ -149,6 +169,16 @@ export default function Home() {
             ...field,
             value: configValues[field.key] || 'Not set',
         }));
+    }, [configValues]);
+
+    const configRows = useMemo(() => {
+        return Object.entries(configValues)
+            .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+            .map(([key, value]) => ({
+                key,
+                label: prettyLabel(key),
+                value: maskConfigValue(key, value),
+            }));
     }, [configValues]);
 
     return (
@@ -252,6 +282,36 @@ export default function Home() {
                                     <span className="param-desc">{row.description}</span>
                                 </div>
                             ))}
+                        </div>
+
+                        <div className="config-section-spacer" />
+
+                        <div className="panel-head">
+                            <h3>Current Configuration</h3>
+                            <span className="muted">Live values loaded from /api/config</span>
+                        </div>
+
+                        <div className="config-table config-table-scroll">
+                            <div className="table-row table-header">
+                                <span>Setting</span>
+                                <span>Value</span>
+                                <span>Source</span>
+                            </div>
+                            {configRows.length > 0 ? (
+                                configRows.map((row) => (
+                                    <div className="table-row" key={row.key}>
+                                        <span className="param-name">{row.label}</span>
+                                        <span>{row.value}</span>
+                                        <span className="param-desc">deployment/env/.env.production</span>
+                                    </div>
+                                ))
+                            ) : (
+                                <div className="table-row">
+                                    <span className="param-name">No configuration loaded</span>
+                                    <span>---</span>
+                                    <span className="param-desc">Check deployment/env/.env.production</span>
+                                </div>
+                            )}
                         </div>
                     </article>
 

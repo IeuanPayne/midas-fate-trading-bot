@@ -455,12 +455,16 @@ def process_tradingview_signal(
 
 
 def _run_position_management_pass(
-    connector_factory: Callable[[], MT5Connector],
+    connector_factories: list[Callable[[], MT5Connector]] | None,
     settings: WebhookTradeSettings,
 ) -> int:
     state_store = TradingStateStore(settings.state_file)
     positions = (state_store.load().get("positions") or {}).items()
     managed_count = 0
+
+    factories = list(connector_factories or [])
+    if not factories:
+        return 0
 
     for position_key, tracked_state in positions:
         tracked = tracked_state or {}
@@ -474,35 +478,36 @@ def _run_position_management_pass(
         else:
             effective = _resolve_symbol_settings(settings, symbol)
 
-        connector = connector_factory()
-        connector.connect()
-        try:
-            manage_mt5_position_cycle(
-                connector=connector,
-                symbol=symbol,
-                interval=tracked_timeframe,
-                limit=settings.management_limit,
-                pip_size=float(effective.get("pip_size", settings.pip_size)),
-                trailing_stop=bool(effective.get("trailing_stop", settings.trailing_stop)),
-                trail_activate_r=float(effective.get("trail_activate_r", settings.trail_activate_r)),
-                trail_atr_period=int(effective.get("trail_atr_period", settings.trail_atr_period)),
-                trail_atr_mult=float(effective.get("trail_atr_mult", settings.trail_atr_mult)),
-                trail_min_step_atr=float(effective.get("trail_min_step_atr", settings.trail_min_step_atr)),
-                break_even_enabled=bool(effective.get("break_even_enabled", settings.break_even_enabled)),
-                break_even_trigger_pips=float(effective.get("break_even_trigger_pips", settings.break_even_trigger_pips)),
-                break_even_offset_pips=float(effective.get("break_even_offset_pips", settings.break_even_offset_pips)),
-                staged_exit_enabled=bool(effective.get("staged_exit_enabled", settings.staged_exit_enabled)),
-                staged_be_trigger_pips=float(effective.get("staged_be_trigger_pips", settings.staged_be_trigger_pips)),
-                staged_be_offset_pips=float(effective.get("staged_be_offset_pips", settings.staged_be_offset_pips)),
-                staged_trail_pips=float(effective.get("staged_trail_pips", settings.staged_trail_pips)),
-                staged_tp4_open=bool(effective.get("staged_tp4_open", settings.staged_tp4_open)),
-                magic=tracked_magic,
-                state_position_key=str(position_key),
-                state_file=settings.state_file,
-            )
-            managed_count += 1
-        finally:
-            connector.shutdown()
+        for connector_factory in factories:
+            connector = connector_factory()
+            connector.connect()
+            try:
+                manage_mt5_position_cycle(
+                    connector=connector,
+                    symbol=symbol,
+                    interval=tracked_timeframe,
+                    limit=settings.management_limit,
+                    pip_size=float(effective.get("pip_size", settings.pip_size)),
+                    trailing_stop=bool(effective.get("trailing_stop", settings.trailing_stop)),
+                    trail_activate_r=float(effective.get("trail_activate_r", settings.trail_activate_r)),
+                    trail_atr_period=int(effective.get("trail_atr_period", settings.trail_atr_period)),
+                    trail_atr_mult=float(effective.get("trail_atr_mult", settings.trail_atr_mult)),
+                    trail_min_step_atr=float(effective.get("trail_min_step_atr", settings.trail_min_step_atr)),
+                    break_even_enabled=bool(effective.get("break_even_enabled", settings.break_even_enabled)),
+                    break_even_trigger_pips=float(effective.get("break_even_trigger_pips", settings.break_even_trigger_pips)),
+                    break_even_offset_pips=float(effective.get("break_even_offset_pips", settings.break_even_offset_pips)),
+                    staged_exit_enabled=bool(effective.get("staged_exit_enabled", settings.staged_exit_enabled)),
+                    staged_be_trigger_pips=float(effective.get("staged_be_trigger_pips", settings.staged_be_trigger_pips)),
+                    staged_be_offset_pips=float(effective.get("staged_be_offset_pips", settings.staged_be_offset_pips)),
+                    staged_trail_pips=float(effective.get("staged_trail_pips", settings.staged_trail_pips)),
+                    staged_tp4_open=bool(effective.get("staged_tp4_open", settings.staged_tp4_open)),
+                    magic=tracked_magic,
+                    state_position_key=str(position_key),
+                    state_file=settings.state_file,
+                )
+                managed_count += 1
+            finally:
+                connector.shutdown()
 
     return managed_count
 
@@ -512,20 +517,27 @@ def start_tradingview_webhook_server(
     port: int,
     path: str,
     secret: str,
-    connector_factory: Callable[[], MT5Connector],
-    settings: WebhookTradeSettings,
+    connector_factory: Callable[[], MT5Connector] | None = None,
+    connector_factories: list[Callable[[], MT5Connector]] | None = None,
+    settings: WebhookTradeSettings | None = None,
     allowed_symbols: list[str] | None = None,
     allowed_timeframes: list[str] | None = None,
     allowed_source_ips: list[str] | None = None,
 ) -> None:
+    if settings is None:
+        raise ValueError("settings is required")
+
     normalized_path = path if path.startswith("/") else f"/{path}"
     allowed_networks = _parse_allowed_source_ips(allowed_source_ips)
+    effective_connector_factories = list(connector_factories or [])
+    if connector_factory is not None and not effective_connector_factories:
+        effective_connector_factories = [connector_factory]
 
     def _management_loop() -> None:
         poll_seconds = max(1.0, settings.management_poll_seconds)
         while True:
             try:
-                managed_count = _run_position_management_pass(connector_factory=connector_factory, settings=settings)
+                managed_count = _run_position_management_pass(connector_factories=effective_connector_factories, settings=settings)
                 if managed_count > 0:
                     logger.debug("TVWebhook manager pass complete: managed_positions={}", managed_count)
             except Exception as exc:
@@ -593,12 +605,18 @@ def start_tradingview_webhook_server(
                     allowed_timeframes=allowed_timeframes,
                 )
 
-                connector = connector_factory()
-                connector.connect()
-                try:
-                    result = process_tradingview_signal(connector, signal, settings)
-                finally:
-                    connector.shutdown()
+                if effective_connector_factories:
+                    results = []
+                    for connector_factory in effective_connector_factories:
+                        connector = connector_factory()
+                        connector.connect()
+                        try:
+                            results.append(process_tradingview_signal(connector, signal, settings))
+                        finally:
+                            connector.shutdown()
+                    result = results[-1] if results else {"status": "rejected", "reason": "no_accounts"}
+                else:
+                    result = {"status": "rejected", "reason": "no_accounts"}
 
                 outcome = str(result.get("status", "unknown"))
                 reason = str(result.get("reason", ""))

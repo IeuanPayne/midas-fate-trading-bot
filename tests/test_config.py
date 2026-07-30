@@ -75,6 +75,21 @@ def test_validate_runtime_args_rejects_missing_mt5_fields(monkeypatch):
         assert "MT5_LOGIN" in str(exc)
 
 
+def test_resolve_mt5_account_uses_named_profile(monkeypatch):
+    monkeypatch.setattr(config, "MT5_ACCOUNT_PROFILES", {
+        "demo": {"login": "111", "password": "demo-pass", "server": "demo-server", "terminal_path": None},
+        "live": {"login": "222", "password": "live-pass", "server": "live-server", "terminal_path": "/tmp/terminal"},
+    })
+    monkeypatch.setattr(config, "MT5_DEFAULT_ACCOUNT", "demo")
+
+    resolved = config.resolve_mt5_account("live")
+
+    assert resolved["login"] == "222"
+    assert resolved["password"] == "live-pass"
+    assert resolved["server"] == "live-server"
+    assert resolved["terminal_path"] == "/tmp/terminal"
+
+
 def test_validate_runtime_args_rejects_disabled_mt5_for_mt5_modes(monkeypatch):
     _set_valid_runtime_constants(monkeypatch)
     monkeypatch.setattr(config, "MT5_ENABLED", False)
