@@ -71,8 +71,8 @@ from .config import (
     TV_WEBHOOK_PORT,
     TV_WEBHOOK_SECRET,
     build_runtime_config_snapshot,
-    write_runtime_config_snapshot,
     validate_runtime_args,
+    write_runtime_config_snapshot,
 )
 from .execution import run_paper_trade
 from .grid_backtest import print_grid_summary, run_grid_backtest
