@@ -57,23 +57,67 @@ export default function UsersPage() {
 
     const loadUsers = async () => {
         setLoading(true);
-        const [usersRes, accountsRes] = await Promise.all([
-            fetch('/api/users'),
-            fetch('/api/mt5-accounts'),
-        ]);
-        const usersData = await usersRes.json();
-        const accountsData = await accountsRes.json();
-        const nextUsers = usersData.users || [];
-        const nextAccounts = accountsData.accounts || [];
-        const nextAccountOptions = Array.isArray(accountsData.accountOptions)
-            ? accountsData.accountOptions
-            : (Array.isArray(usersData.accountOptions) ? usersData.accountOptions : []);
-        setUsers(nextUsers);
-        setAccounts(nextAccounts);
-        setAccountOptions(nextAccountOptions);
-        setDrafts(Object.fromEntries(nextUsers.map((user) => [user.username, emptyUserDraft(user)])));
-        setAccountDrafts(Object.fromEntries(nextAccounts.map((account) => [account.name, emptyAccountDraft(account)])));
-        setLoading(false);
+        try {
+            const [usersRes, accountsRes] = await Promise.allSettled([
+                fetch('/api/users'),
+                fetch('/api/mt5-accounts'),
+            ]);
+
+            let usersData = { users: [], accountOptions: [] };
+            let accountsData = { accounts: [], accountOptions: [] };
+            const errors = [];
+
+            if (usersRes.status === 'fulfilled') {
+                try {
+                    usersData = await usersRes.value.json();
+                    if (!usersRes.value.ok) {
+                        errors.push(usersData.message || 'Unable to load users.');
+                    }
+                } catch {
+                    errors.push('Unable to parse users response.');
+                }
+            } else {
+                errors.push('Unable to reach users API.');
+            }
+
+            if (accountsRes.status === 'fulfilled') {
+                try {
+                    accountsData = await accountsRes.value.json();
+                    if (!accountsRes.value.ok) {
+                        errors.push(accountsData.message || 'Unable to load MT5 account profiles.');
+                    }
+                } catch {
+                    errors.push('Unable to parse MT5 accounts response.');
+                }
+            } else {
+                errors.push('Unable to reach MT5 accounts API.');
+            }
+
+            const nextUsers = Array.isArray(usersData.users) ? usersData.users : [];
+            const nextAccounts = Array.isArray(accountsData.accounts) ? accountsData.accounts : [];
+            const nextAccountOptions = Array.isArray(accountsData.accountOptions)
+                ? accountsData.accountOptions
+                : (Array.isArray(usersData.accountOptions) ? usersData.accountOptions : []);
+
+            setUsers(nextUsers);
+            setAccounts(nextAccounts);
+            setAccountOptions(nextAccountOptions);
+            setDrafts(Object.fromEntries(nextUsers.map((user) => [user.username, emptyUserDraft(user)])));
+            setAccountDrafts(Object.fromEntries(nextAccounts.map((account) => [account.name, emptyAccountDraft(account)])));
+
+            if (errors.length > 0) {
+                setStatusMessage(errors.join(' '));
+            }
+        } catch {
+            setStatusMessage('Unable to load users right now.');
+            setUsers([]);
+            setAccounts([]);
+            setAccountOptions([]);
+            setDrafts({});
+            setAccountDrafts({});
+        } finally {
+            setLoading(false);
+        }
     };
 
     useEffect(() => {

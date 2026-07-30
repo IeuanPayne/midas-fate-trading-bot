@@ -121,7 +121,11 @@ function readMt5AccountOptions() {
 
 export default function handler(req, res) {
     if (req.method === 'GET') {
-        res.status(200).json({ users: loadUsers(), accountOptions: readMt5AccountOptions() });
+        try {
+            res.status(200).json({ users: loadUsers(), accountOptions: readMt5AccountOptions() });
+        } catch (error) {
+            badRequest(res, error.message || 'Unable to load users.');
+        }
         return;
     }
 
