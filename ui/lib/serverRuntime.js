@@ -40,15 +40,35 @@ export function parseEnvFile(envPath) {
     return result;
 }
 
+export function isBotProcessCommand(command) {
+    if (typeof command !== 'string') {
+        return false;
+    }
+
+    const normalized = command.trim();
+    if (!normalized) {
+        return false;
+    }
+
+    if (/\bgrep\b/i.test(normalized)) {
+        return false;
+    }
+
+    const leadingToken = normalized.split(/\s+/)[0];
+    const looksLikePythonInterpreter = /(?:^|[\\/])(python|python3|py)(?:\d+(?:\.\d+)?)?(?:\.exe)?$/i.test(leadingToken);
+    if (!looksLikePythonInterpreter) {
+        return false;
+    }
+
+    return /(?:^|\s)(?:-m\s+)?trading_bot(?:\.bot)?(?:\/bot\.py)?\b/i.test(normalized) || /(?:^|[\\/])trading_bot[\\/]bot\.py\b/i.test(normalized);
+}
+
 function detectProcessLinux() {
     try {
         const output = execFileSync('bash', ['-lc', 'ps -eo pid,etimes,command'], { encoding: 'utf8' });
         const lines = output.split(/\r?\n/).slice(1).filter(Boolean);
 
         for (const line of lines) {
-            if (!line.includes('trading_bot.bot')) {
-                continue;
-            }
             if (line.includes('grep')) {
                 continue;
             }
@@ -58,11 +78,16 @@ function detectProcessLinux() {
                 continue;
             }
 
+            const command = match[3];
+            if (!isBotProcessCommand(command)) {
+                continue;
+            }
+
             return {
                 running: true,
                 pid: Number(match[1]),
                 uptimeSeconds: Number(match[2]),
-                command: match[3],
+                command,
                 platform: 'linux',
             };
         }
@@ -132,12 +157,23 @@ if ($startTime) {
 
         const proc = JSON.parse(output);
         const uptimeSeconds = Math.max(0, Number(proc.UptimeSeconds || 0));
+        const command = proc.CommandLine || '';
+
+        if (!isBotProcessCommand(command)) {
+            return {
+                running: false,
+                pid: null,
+                uptimeSeconds: 0,
+                command: '',
+                platform: 'win32',
+            };
+        }
 
         return {
             running: true,
             pid: Number(proc.ProcessId),
             uptimeSeconds,
-            command: proc.CommandLine || '',
+            command,
             platform: 'win32',
         };
     } catch {
