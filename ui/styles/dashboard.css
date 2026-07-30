@@ -637,7 +637,7 @@ a {
 
 .users-toolbar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     gap: 12px;
     align-items: end;
 }
@@ -653,7 +653,7 @@ a {
 }
 
 .users-row {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) 0.9fr 0.9fr 1.1fr;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 0.9fr 0.9fr 1.1fr;
     align-items: center;
 }
 

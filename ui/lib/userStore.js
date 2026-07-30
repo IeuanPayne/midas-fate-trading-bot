@@ -65,6 +65,7 @@ function normalizeLegacyUsers(rawUsers) {
         .map((user) => ({
             username: normalizeUsername(user.username),
             password: String(user.password || ''),
+            mt5Account: String(user.mt5Account || ''),
             createdAt: String(user.createdAt || ''),
             updatedAt: String(user.updatedAt || ''),
         }));
@@ -95,10 +96,17 @@ function initializeSchema(db) {
         CREATE TABLE IF NOT EXISTS users (
             username TEXT PRIMARY KEY COLLATE NOCASE,
             password_enc TEXT NOT NULL,
+            mt5_account TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
     `);
+
+    const columns = db.prepare("PRAGMA table_info(users)").all();
+    const hasMt5Account = columns.some((column) => column && column.name === 'mt5_account');
+    if (!hasMt5Account) {
+        db.exec("ALTER TABLE users ADD COLUMN mt5_account TEXT NOT NULL DEFAULT ''");
+    }
 }
 
 function migrateLegacyJsonIfNeeded(db) {
@@ -113,7 +121,7 @@ function migrateLegacyJsonIfNeeded(db) {
     }
 
     const insert = db.prepare(
-        'INSERT INTO users (username, password_enc, created_at, updated_at) VALUES (?, ?, ?, ?)',
+        'INSERT INTO users (username, password_enc, mt5_account, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
     );
     const now = new Date().toISOString();
     const transaction = db.transaction((users) => {
@@ -123,6 +131,7 @@ function migrateLegacyJsonIfNeeded(db) {
             insert.run(
                 user.username,
                 encryptPassword(user.password),
+                String(user.mt5Account || ''),
                 createdAt,
                 updatedAt,
             );
@@ -162,12 +171,13 @@ export function generatePassword(length = 16) {
 
 export function loadUsers() {
     const db = getDb();
-    const rows = db.prepare('SELECT username, password_enc, created_at, updated_at FROM users ORDER BY username COLLATE NOCASE').all();
+    const rows = db.prepare('SELECT username, password_enc, mt5_account, created_at, updated_at FROM users ORDER BY username COLLATE NOCASE').all();
 
     return rows
         .map((row) => ({
             username: normalizeUsername(row.username),
             password: decryptPassword(row.password_enc),
+            mt5Account: String(row.mt5_account || ''),
             createdAt: String(row.created_at || ''),
             updatedAt: String(row.updated_at || ''),
         }))
@@ -177,7 +187,7 @@ export function loadUsers() {
 export function saveUsers(users) {
     const db = getDb();
     const clear = db.prepare('DELETE FROM users');
-    const insert = db.prepare('INSERT INTO users (username, password_enc, created_at, updated_at) VALUES (?, ?, ?, ?)');
+    const insert = db.prepare('INSERT INTO users (username, password_enc, mt5_account, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
     const now = new Date().toISOString();
 
     const transaction = db.transaction((items) => {
@@ -192,6 +202,7 @@ export function saveUsers(users) {
             insert.run(
                 username,
                 encryptPassword(String(user.password || '')),
+                String(user.mt5Account || ''),
                 createdAt,
                 updatedAt,
             );
@@ -201,7 +212,7 @@ export function saveUsers(users) {
     transaction(users || []);
 }
 
-export function createUser(username, password = '') {
+export function createUser(username, password = '', mt5Account = '') {
     const normalizedUsername = normalizeUsername(username);
     if (!normalizedUsername) {
         throw new Error('username is required');
@@ -216,6 +227,7 @@ export function createUser(username, password = '') {
     const user = {
         username: normalizedUsername,
         password: password || generatePassword(),
+        mt5Account: String(mt5Account || ''),
         createdAt: now,
         updatedAt: now,
     };
@@ -237,6 +249,8 @@ export function updateUser(username, updates) {
     const nextUsername = normalizeUsername(updates.username || existing.username);
     const providedPassword = typeof updates.password === 'string' ? updates.password.trim() : '';
     const nextPassword = updates.regeneratePassword ? generatePassword() : (providedPassword ? providedPassword : existing.password);
+    const hasMt5AccountUpdate = Object.prototype.hasOwnProperty.call(updates || {}, 'mt5Account');
+    const nextMt5Account = hasMt5AccountUpdate ? String(updates.mt5Account || '').trim() : String(existing.mt5Account || '');
 
     if (nextUsername.toLowerCase() !== existing.username.toLowerCase()) {
         const duplicate = users.some(
@@ -250,6 +264,7 @@ export function updateUser(username, updates) {
     const nextUser = {
         username: nextUsername,
         password: nextPassword,
+        mt5Account: nextMt5Account,
         createdAt: existing.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
     };

@@ -109,7 +109,7 @@ export default function Home() {
         exchange: 'MT5',
     });
     const [configValues, setConfigValues] = useState({});
-    const [viewer, setViewer] = useState({ username: '', role: 'user' });
+    const [viewer, setViewer] = useState({ username: '', role: 'user', mt5Account: '' });
 
     const statusClass = runtime.running ? 'ok' : 'bad';
     const statusLabel = runtime.running ? 'RUNNING' : 'STOPPED';
@@ -137,6 +137,7 @@ export default function Home() {
             setViewer({
                 username: String(data.user.username || ''),
                 role: data.user.role === 'admin' ? 'admin' : 'user',
+                mt5Account: String(data.user.mt5Account || ''),
             });
         }
     };
@@ -151,6 +152,7 @@ export default function Home() {
 
     const isAdmin = viewer.role === 'admin';
     const welcomeName = capitalizeFirstLetter(viewer.username || (isAdmin ? 'Admin' : 'Trader'));
+    const linkedMt5Account = String(viewer.mt5Account || '').trim();
 
     const navItems = useMemo(() => {
         return NAV_ITEMS.filter((item) => item.id !== 'users' || isAdmin);
@@ -247,6 +249,7 @@ export default function Home() {
                     <div>
                         <h2>Welcome back, {welcomeName}</h2>
                         <p>Monitor and manage your Midas Fate trading stack.</p>
+                        {linkedMt5Account ? <p className="muted">Linked MT5 account: {linkedMt5Account}</p> : null}
                     </div>
                     <div className="topbar-actions">
                         <span className="muted">Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '--:--:--'}</span>

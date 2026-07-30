@@ -19,6 +19,7 @@ function emptyUserDraft(user) {
     return {
         username: user.username,
         password: user.password,
+        mt5Account: user.mt5Account || '',
     };
 }
 
@@ -27,6 +28,8 @@ export default function UsersPage() {
     const [drafts, setDrafts] = useState({});
     const [revealed, setRevealed] = useState({});
     const [newUsername, setNewUsername] = useState('');
+    const [newMt5Account, setNewMt5Account] = useState('');
+    const [accountOptions, setAccountOptions] = useState([]);
     const [newlyCreated, setNewlyCreated] = useState(null);
     const [statusMessage, setStatusMessage] = useState('');
     const [loading, setLoading] = useState(true);
@@ -36,7 +39,9 @@ export default function UsersPage() {
         const res = await fetch('/api/users');
         const data = await res.json();
         const nextUsers = data.users || [];
+        const nextAccountOptions = Array.isArray(data.accountOptions) ? data.accountOptions : [];
         setUsers(nextUsers);
+        setAccountOptions(nextAccountOptions);
         setDrafts(Object.fromEntries(nextUsers.map((user) => [user.username, emptyUserDraft(user)])));
         setLoading(false);
     };
@@ -72,7 +77,7 @@ export default function UsersPage() {
         const res = await fetch('/api/users', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username }),
+            body: JSON.stringify({ username, mt5Account: newMt5Account }),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -82,6 +87,7 @@ export default function UsersPage() {
 
         setNewlyCreated(data.user || null);
         setNewUsername('');
+        setNewMt5Account('');
         setStatusMessage(`Created ${data.user?.username || username}. Password generated automatically.`);
         await loadUsers();
     };
@@ -96,6 +102,7 @@ export default function UsersPage() {
                 username: originalUsername,
                 nextUsername: draft.username,
                 password: draft.password,
+                mt5Account: draft.mt5Account,
             }),
         });
         const data = await res.json();
@@ -183,6 +190,19 @@ export default function UsersPage() {
                             placeholder="Enter a new username"
                         />
                     </div>
+                    <div className="config-field">
+                        <span>MT5 Account</span>
+                        <select
+                            value={newMt5Account}
+                            onChange={(e) => setNewMt5Account(e.target.value)}
+                            className="value-input"
+                        >
+                            <option value="">Use default account</option>
+                            {accountOptions.map((account) => (
+                                <option key={account} value={account}>{account}</option>
+                            ))}
+                        </select>
+                    </div>
                     <button className="btn-gold users-create-btn" onClick={createUser}>Create User</button>
                 </section>
 
@@ -199,6 +219,7 @@ export default function UsersPage() {
                         <div className="table-row table-header users-table-header">
                             <span>Username</span>
                             <span>Password</span>
+                            <span>MT5 Account</span>
                             <span>Created</span>
                             <span>Updated</span>
                             <span>Actions</span>
@@ -225,6 +246,16 @@ export default function UsersPage() {
                                                 {isRevealed ? 'Hide' : 'Show'}
                                             </button>
                                         </div>
+                                        <select
+                                            value={draft.mt5Account || ''}
+                                            onChange={(e) => updateDraft(user.username, 'mt5Account', e.target.value)}
+                                            className="value-input"
+                                        >
+                                            <option value="">Use default account</option>
+                                            {accountOptions.map((account) => (
+                                                <option key={account} value={account}>{account}</option>
+                                            ))}
+                                        </select>
                                         <span className="param-desc">{formatDate(user.createdAt)}</span>
                                         <span className="param-desc">{formatDate(user.updatedAt)}</span>
                                         <div className="users-actions">
@@ -239,6 +270,7 @@ export default function UsersPage() {
                             <div className="table-row users-empty-row">
                                 <span className="param-name">No users yet</span>
                                 <span className="param-desc">Create the first user above.</span>
+                                <span />
                                 <span />
                                 <span />
                                 <span />

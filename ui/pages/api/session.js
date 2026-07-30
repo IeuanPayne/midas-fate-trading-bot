@@ -1,4 +1,5 @@
 import { readSessionCookie, verifySessionToken } from '../../lib/auth.js';
+import { loadUsers } from '../../lib/userStore.js';
 
 export default async function handler(req, res) {
     if (req.method !== 'GET') {
@@ -18,7 +19,14 @@ export default async function handler(req, res) {
             return;
         }
 
-        res.status(200).json({ user: { username: session.username, role: session.role } });
+        const matchedUser = loadUsers().find((user) => user.username.toLowerCase() === session.username.toLowerCase());
+        res.status(200).json({
+            user: {
+                username: session.username,
+                role: session.role,
+                mt5Account: matchedUser?.mt5Account || '',
+            },
+        });
     } catch (error) {
         res.status(500).json({ message: error.message || 'Unable to read session.' });
     }
