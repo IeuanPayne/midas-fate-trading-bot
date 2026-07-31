@@ -347,6 +347,93 @@ a {
     box-shadow: 0 0 0 3px var(--gold-soft);
 }
 
+.value-input-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    min-height: 120px;
+    resize: vertical;
+}
+
+.symbol-overrides-panel {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+    display: grid;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.symbol-overrides-panel h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.symbol-overrides-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.symbol-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px;
+    background: rgba(255, 255, 255, 0.02);
+    display: grid;
+    gap: 8px;
+}
+
+.symbol-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.symbol-card-header h4 {
+    margin: 0;
+    color: var(--gold);
+}
+
+.symbol-card-header span {
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.symbol-settings-list {
+    display: grid;
+    gap: 6px;
+}
+
+.symbol-settings-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.symbol-setting-field {
+    display: grid;
+    gap: 6px;
+}
+
+.symbol-setting-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: baseline;
+    border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+    padding-bottom: 5px;
+}
+
+.symbol-setting-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
+.symbol-setting-row strong {
+    font-size: 0.88rem;
+    text-align: right;
+}
+
 .form-actions {
     display: flex;
     gap: 10px;
@@ -1024,6 +1111,14 @@ a {
 
     .status-metrics,
     .config-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .symbol-overrides-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .symbol-settings-form {
         grid-template-columns: 1fr;
     }
 

@@ -37,28 +37,91 @@ const SECTIONS = [
     {
         id: 'alerts',
         label: 'Alerts',
-        fields: ['TV_WEBHOOK_SECRET', 'TV_ALLOWED_SYMBOLS', 'TV_ALLOWED_TIMEFRAMES', 'TV_ALLOWED_SOURCE_IPS'],
+        fields: ['TV_WEBHOOK_SECRET', 'TV_ALLOWED_SYMBOLS', 'TV_ALLOWED_TIMEFRAMES', 'TV_ALLOWED_SOURCE_IPS', 'TV_SYMBOL_OVERRIDES'],
     },
+];
+
+const SYMBOL_OVERRIDE_FIELDS = [
+    { key: 'broker_symbol', type: 'string' },
+    { key: 'pip_size', type: 'number' },
+    { key: 'sl_pips', type: 'number' },
+    { key: 'tp_pips', type: 'number' },
+    { key: 'max_spread_pips', type: 'number' },
+    { key: 'risk_pct', type: 'number' },
+    { key: 'break_even_enabled', type: 'boolean' },
+    { key: 'break_even_trigger_pips', type: 'number' },
+    { key: 'break_even_offset_pips', type: 'number' },
+    { key: 'trailing_stop', type: 'boolean' },
+    { key: 'trail_activate_r', type: 'number' },
+    { key: 'trail_atr_period', type: 'number' },
+    { key: 'trail_atr_mult', type: 'number' },
+    { key: 'trail_min_step_atr', type: 'number' },
+    { key: 'staged_exit_enabled', type: 'boolean' },
+    { key: 'staged_be_trigger_pips', type: 'number' },
+    { key: 'staged_be_offset_pips', type: 'number' },
+    { key: 'staged_trail_pips', type: 'number' },
+    { key: 'staged_tp4_open', type: 'boolean' },
 ];
 
 function prettyLabel(key) {
     return key.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (x) => x.toUpperCase());
 }
 
-function maskConfigValue(key, value) {
-    if (!value && value !== 0) {
-        return 'Not set';
+function parseSymbolOverrides(rawValue) {
+    if (!rawValue) {
+        return { data: {}, error: '' };
     }
 
-    if (/(PASSWORD|SECRET|TOKEN|KEY)/i.test(key)) {
-        const text = String(value);
-        if (!text) {
-            return 'Not set';
+    if (typeof rawValue === 'object') {
+        return { data: rawValue || {}, error: '' };
+    }
+
+    const text = String(rawValue).trim();
+    if (!text) {
+        return { data: {}, error: '' };
+    }
+
+    try {
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return { data: {}, error: 'TV_SYMBOL_OVERRIDES must be a JSON object keyed by symbol.' };
         }
-        return text.length > 4 ? `${text.slice(0, 2)}••••${text.slice(-2)}` : '••••';
+        return { data: parsed, error: '' };
+    } catch {
+        return { data: {}, error: 'TV_SYMBOL_OVERRIDES contains invalid JSON.' };
+    }
+}
+
+function parseAllowedSymbols(rawValue) {
+    const text = String(rawValue || '').trim();
+    if (!text) {
+        return [];
+    }
+    return text
+        .split(',')
+        .map((item) => item.trim().toUpperCase())
+        .filter(Boolean);
+}
+
+function stringifySymbolOverrides(data) {
+    try {
+        return JSON.stringify(data || {});
+    } catch {
+        return '{}';
+    }
+}
+
+function castOverrideValue(fieldType, rawValue) {
+    if (fieldType === 'boolean') {
+        return Boolean(rawValue);
     }
 
-    return String(value);
+    if (fieldType === 'number') {
+        const num = Number(rawValue);
+        return Number.isFinite(num) ? num : 0;
+    }
+
+    return String(rawValue || '').trim().toUpperCase();
 }
 
 export default function ConfigurationPage() {
@@ -96,6 +159,22 @@ export default function ConfigurationPage() {
         return section ? section.fields : [];
     }, [activeSection]);
 
+    const parsedSymbolOverrides = useMemo(
+        () => parseSymbolOverrides(values.TV_SYMBOL_OVERRIDES),
+        [values.TV_SYMBOL_OVERRIDES],
+    );
+
+    const symbolOverrideEntries = useMemo(
+        () => Object.entries(parsedSymbolOverrides.data || {}).sort(([left], [right]) => left.localeCompare(right)),
+        [parsedSymbolOverrides.data],
+    );
+
+    const symbolList = useMemo(() => {
+        const allowedSymbols = parseAllowedSymbols(values.TV_ALLOWED_SYMBOLS);
+        const overrideSymbols = Object.keys(parsedSymbolOverrides.data || {}).map((symbol) => String(symbol).toUpperCase());
+        return Array.from(new Set([...allowedSymbols, ...overrideSymbols])).sort((left, right) => left.localeCompare(right));
+    }, [values.TV_ALLOWED_SYMBOLS, parsedSymbolOverrides.data]);
+
     const updateValue = (key, nextValue) => {
         setValues((prev) => ({ ...prev, [key]: nextValue }));
     };
@@ -116,6 +195,26 @@ export default function ConfigurationPage() {
         });
         const data = await res.json();
         setStatusMessage(data.message || 'Saved.');
+    };
+
+    const updateSymbolOverrideField = (symbol, fieldKey, fieldType, rawValue) => {
+        setValues((prev) => {
+            const parsed = parseSymbolOverrides(prev.TV_SYMBOL_OVERRIDES);
+            const next = { ...(parsed.data || {}) };
+            const upperSymbol = String(symbol || '').trim().toUpperCase();
+            if (!upperSymbol) {
+                return prev;
+            }
+
+            const existing = next[upperSymbol] && typeof next[upperSymbol] === 'object' ? { ...next[upperSymbol] } : {};
+            existing[fieldKey] = castOverrideValue(fieldType, rawValue);
+            next[upperSymbol] = existing;
+
+            return {
+                ...prev,
+                TV_SYMBOL_OVERRIDES: stringifySymbolOverrides(next),
+            };
+        });
     };
 
     return (
@@ -177,16 +276,75 @@ export default function ConfigurationPage() {
                                         </button>
                                     ) : null}
                                 </div>
-                                <input
-                                    type={/(PASSWORD|SECRET|TOKEN|KEY)/i.test(field) && !revealedSecrets[field] ? 'password' : 'text'}
-                                    value={values[field] || ''}
-                                    onChange={(e) => updateValue(field, e.target.value)}
-                                    className="value-input"
-                                />
+                                {field === 'TV_SYMBOL_OVERRIDES' ? (
+                                    <textarea
+                                        value={values[field] || ''}
+                                        onChange={(e) => updateValue(field, e.target.value)}
+                                        className="value-input value-input-mono"
+                                        rows={6}
+                                    />
+                                ) : (
+                                    <input
+                                        type={/(PASSWORD|SECRET|TOKEN|KEY)/i.test(field) && !revealedSecrets[field] ? 'password' : 'text'}
+                                        value={values[field] || ''}
+                                        onChange={(e) => updateValue(field, e.target.value)}
+                                        className="value-input"
+                                    />
+                                )}
                             </div>
                         ))}
                     </section>
                 )}
+
+                {!loading && activeSection === 'alerts' ? (
+                    <section className="symbol-overrides-panel">
+                        <h3>Per-Symbol Configuration</h3>
+                        {parsedSymbolOverrides.error ? <p className="bad">{parsedSymbolOverrides.error}</p> : null}
+                        {!parsedSymbolOverrides.error && symbolList.length === 0 ? (
+                            <p className="muted">No symbols found. Add symbols to TV_ALLOWED_SYMBOLS first.</p>
+                        ) : null}
+                        {!parsedSymbolOverrides.error && symbolList.length > 0 ? (
+                            <div className="symbol-overrides-grid">
+                                {symbolList.map((symbol) => {
+                                    const settings = parsedSymbolOverrides.data?.[symbol] || {};
+                                    return (
+                                        <article className="symbol-card" key={symbol}>
+                                            <header className="symbol-card-header">
+                                                <h4>{symbol}</h4>
+                                                <span>{settings?.broker_symbol || symbol}</span>
+                                            </header>
+                                            <div className="symbol-settings-form">
+                                                {SYMBOL_OVERRIDE_FIELDS.map((field) => (
+                                                    <label className="symbol-setting-field" key={`${symbol}-${field.key}`}>
+                                                        <span>{prettyLabel(field.key)}</span>
+                                                        {field.type === 'boolean' ? (
+                                                            <select
+                                                                value={String(Boolean(settings?.[field.key]))}
+                                                                onChange={(e) => updateSymbolOverrideField(symbol, field.key, field.type, e.target.value === 'true')}
+                                                                className="value-input"
+                                                            >
+                                                                <option value="false">False</option>
+                                                                <option value="true">True</option>
+                                                            </select>
+                                                        ) : (
+                                                            <input
+                                                                type={field.type === 'number' ? 'number' : 'text'}
+                                                                step={field.type === 'number' ? 'any' : undefined}
+                                                                value={settings?.[field.key] ?? ''}
+                                                                onChange={(e) => updateSymbolOverrideField(symbol, field.key, field.type, e.target.value)}
+                                                                className="value-input"
+                                                            />
+                                                        )}
+                                                    </label>
+                                                ))}
+                                            </div>
+                                        </article>
+                                    );
+                                })}
+                            </div>
+                        ) : null}
+                    </section>
+                ) : null}
 
                 {statusMessage ? <p className="toast">{statusMessage}</p> : null}
             </section>
