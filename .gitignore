@@ -225,3 +225,5 @@ package-lock.json
 .next/
 node_modules/
 .env.production
+
+mt5_trading_state.db
