@@ -131,6 +131,12 @@ def _build_mt5_connector(args: argparse.Namespace, magic: int, account: dict[str
 
 def _build_mt5_account_plan(args: argparse.Namespace) -> list[dict[str, object]]:
     requested_accounts = [args.mt5_account] if args.mt5_account else None
+    if requested_accounts and len(config.MT5_ACCOUNTS or []) > 1:
+        logger.warning(
+            "MT5 account override active: using only {} while MT5_ACCOUNTS has {} configured accounts.",
+            requested_accounts[0],
+            len(config.MT5_ACCOUNTS or []),
+        )
     return config.resolve_mt5_accounts(requested_accounts)
 
 
@@ -384,7 +390,11 @@ def main():
     parser.add_argument("--stop-pips", type=float, default=0.7)
     parser.add_argument("--disable-oco", action="store_true")
     parser.add_argument("--state-file", default=MT5_STATE_FILE)
-    parser.add_argument("--mt5-account", default=MT5_ACCOUNT or MT5_DEFAULT_ACCOUNT or None)
+    parser.add_argument(
+        "--mt5-account",
+        default=None,
+        help="Run a single named MT5 account profile. If omitted, MT5_ACCOUNTS (or fallback defaults) are used.",
+    )
     parser.add_argument("--tv-host", default=TV_WEBHOOK_HOST)
     parser.add_argument("--tv-port", type=int, default=TV_WEBHOOK_PORT)
     parser.add_argument("--tv-path", default=TV_WEBHOOK_PATH)
