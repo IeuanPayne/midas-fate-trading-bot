@@ -54,6 +54,20 @@ function buildChangeSummary(previousValues, nextValues) {
     return { changedKeys, summary };
 }
 
+function isValidJsonObjectText(value) {
+    const text = String(value ?? '').trim();
+    if (!text) {
+        return true;
+    }
+
+    try {
+        const parsed = JSON.parse(text);
+        return Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+    } catch {
+        return false;
+    }
+}
+
 export default async function handler(req, res) {
     if (req.method !== 'POST' && req.method !== 'GET') {
         res.status(405).json({ message: 'Method not allowed' });
@@ -79,8 +93,8 @@ export default async function handler(req, res) {
             ? pythonRuntimeConfig
             : readRuntimeConfigSnapshot(stateDbPath);
         const mergedValues = {
-            ...(dbConfig && typeof dbConfig === 'object' ? dbConfig : {}),
             ...(runtimeConfig && typeof runtimeConfig === 'object' ? runtimeConfig : {}),
+            ...(dbConfig && typeof dbConfig === 'object' ? dbConfig : {}),
         };
         res.status(200).json({ values: mergedValues });
         return;
@@ -92,6 +106,11 @@ export default async function handler(req, res) {
             .filter(([key]) => typeof key === 'string' && key.trim())
             .map(([key, value]) => [key, value == null ? '' : String(value)]),
     );
+
+    if (!isValidJsonObjectText(normalized.TV_SYMBOL_OVERRIDES)) {
+        res.status(400).json({ message: 'TV_SYMBOL_OVERRIDES must be valid JSON object text.' });
+        return;
+    }
 
     try {
         const previousEncrypted = readRuntimeState(stateDbPath, 'ui_config');
