@@ -145,7 +145,11 @@ def _account_key(account: dict[str, object]) -> str:
     return "default"
 
 
-def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTradeSettings) -> None:
+def _log_tv_webhook_startup_config(
+    args: argparse.Namespace,
+    settings: WebhookTradeSettings,
+    accounts: list[dict[str, object]] | None = None,
+) -> None:
     allowed_timeframes = [item.strip() for item in str(args.tv_allowed_timeframes).split(",") if item.strip()]
     allowed_source_ips = [item.strip() for item in str(args.tv_allowed_source_ips).split(",") if item.strip()]
 
@@ -201,6 +205,23 @@ def _log_tv_webhook_startup_config(args: argparse.Namespace, settings: WebhookTr
         str(MT5_SERVER or "<empty>"),
         str(MT5_SYMBOL or args.symbol),
     )
+    account_list = list(accounts or [])
+    account_keys = [_account_key(account) for account in account_list]
+    account_summaries = [
+        {
+            "account_key": _account_key(account),
+            "login": str(account.get("login") or "<empty>"),
+            "server": str(account.get("server") or "<empty>"),
+            "has_password": bool(str(account.get("password") or "")),
+        }
+        for account in account_list
+    ]
+    logger.info(
+        "TVWebhook account plan: account_count={} account_keys={}",
+        len(account_list),
+        account_keys,
+    )
+    logger.info("TVWebhook account details: {}", account_summaries)
     logger.info(
         "TVWebhook symbol overrides: symbols={}",
         sorted(list((settings.symbol_overrides or {}).keys())),
@@ -537,7 +558,7 @@ def main():
             symbol_overrides=tv_symbol_overrides,
         )
 
-        _log_tv_webhook_startup_config(args, settings)
+        _log_tv_webhook_startup_config(args, settings, accounts=accounts)
 
         start_tradingview_webhook_server(
             host=args.tv_host,
