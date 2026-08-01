@@ -8,7 +8,9 @@ import {
     resolveStateDbPath,
     writeRuntimeState,
 } from '../../lib/serverRuntime';
-import { encryptConfigMap, encryptConfigValue, maskConfigValueForAudit } from '../../lib/configCrypto';
+import { decryptConfigMap, encryptConfigMap, encryptConfigValue, maskConfigValueForAudit } from '../../lib/configCrypto';
+import fs from 'fs';
+import path from 'path';
 
 const SEED_MARKER_KEY = 'db_seed_completed';
 const UI_CONFIG_KEY = 'ui_config';
@@ -94,9 +96,36 @@ function buildUiConfigSeed(envValues) {
         if (CONFIG_EXCLUDED_KEYS.has(key)) {
             continue;
         }
-        result[key] = String(value ?? '');
+        const text = String(value ?? '').trim();
+        if (!text) {
+            continue;
+        }
+        result[key] = text;
     }
     return result;
+}
+
+function buildEffectiveEnvValues(projectRoot, primaryEnvPath) {
+    const primary = parseEnvFile(primaryEnvPath);
+    const fallbackPath = path.join(projectRoot, '.env');
+    const fallback = fs.existsSync(fallbackPath) ? parseEnvFile(fallbackPath) : {};
+    const runtime = process.env || {};
+
+    const runtimeConfigKeys = Object.keys(runtime).filter((key) => /^(MT5_|TV_|MAX_|EMA\d?_?|SESSION|BINANCE_|ALLOW_|ALERT_|TWILIO_|PIP_|MODELED_)/.test(key));
+    const keys = new Set([...Object.keys(primary), ...Object.keys(fallback), ...runtimeConfigKeys]);
+    const merged = {};
+
+    for (const key of keys) {
+        const fromPrimary = String(primary[key] ?? '').trim();
+        const fromFallback = String(fallback[key] ?? '').trim();
+        const fromRuntime = String(runtime[key] ?? '').trim();
+        const value = fromPrimary || fromFallback || fromRuntime;
+        if (value) {
+            merged[key] = value;
+        }
+    }
+
+    return merged;
 }
 
 function buildMt5ProfilesSeed(envValues) {
@@ -134,8 +163,44 @@ function buildAuditSummary(values) {
     return { changedKeys, summary };
 }
 
+function buildSeedPreview(stateDbPath, envValues) {
+    const uiConfigSeed = buildUiConfigSeed(envValues);
+    const existingEncryptedConfig = readRuntimeState(stateDbPath, UI_CONFIG_KEY);
+    const existingConfig = decryptConfigMap(existingEncryptedConfig);
+    const existingConfigObj = existingConfig && typeof existingConfig === 'object' ? existingConfig : {};
+
+    const upsertKeys = Object.keys(uiConfigSeed).filter((key) => String(existingConfigObj[key] ?? '') !== String(uiConfigSeed[key] ?? ''));
+    const unchangedKeys = Object.keys(uiConfigSeed).filter((key) => String(existingConfigObj[key] ?? '') === String(uiConfigSeed[key] ?? ''));
+
+    const mt5ProfilesSeed = buildMt5ProfilesSeed(envValues);
+    const existingMt5Profiles = readRuntimeState(stateDbPath, MT5_PROFILES_KEY);
+    const existingProfileCount = existingMt5Profiles
+        && typeof existingMt5Profiles === 'object'
+        && existingMt5Profiles.profiles
+        && typeof existingMt5Profiles.profiles === 'object'
+        ? Object.keys(existingMt5Profiles.profiles).length
+        : 0;
+
+    return {
+        source: {
+            uiConfigKeysFromSeed: Object.keys(uiConfigSeed).length,
+            mt5ProfilesFromSeed: Object.keys(mt5ProfilesSeed.profiles || {}).length,
+            mt5AccountsFromSeed: Array.isArray(mt5ProfilesSeed.accounts) ? mt5ProfilesSeed.accounts.length : 0,
+        },
+        db: {
+            existingUiConfigKeys: Object.keys(existingConfigObj).length,
+            existingMt5Profiles: existingProfileCount,
+        },
+        changes: {
+            uiConfigKeysToUpsert: upsertKeys.length,
+            uiConfigKeysUnchanged: unchangedKeys.length,
+            sampleUpsertKeys: upsertKeys.slice(0, 25),
+        },
+    };
+}
+
 export default async function handler(req, res) {
-    if (req.method !== 'POST') {
+    if (req.method !== 'POST' && req.method !== 'GET') {
         res.status(405).json({ message: 'Method not allowed' });
         return;
     }
@@ -151,8 +216,18 @@ export default async function handler(req, res) {
     try {
         const envPath = getDeploymentEnvPath();
         const projectRoot = getProjectRoot();
-        const envValues = parseEnvFile(envPath);
+        const envValues = buildEffectiveEnvValues(projectRoot, envPath);
         const stateDbPath = resolveStateDbPath(envValues, projectRoot);
+
+        if (req.method === 'GET') {
+            const preview = buildSeedPreview(stateDbPath, envValues);
+            res.status(200).json({
+                message: 'Seed preview generated.',
+                stateDbPath,
+                preview,
+            });
+            return;
+        }
 
         const seedMarker = readRuntimeState(stateDbPath, SEED_MARKER_KEY);
         if (!force && seedMarker && typeof seedMarker === 'object' && seedMarker.completed === true) {
@@ -165,11 +240,29 @@ export default async function handler(req, res) {
         }
 
         const uiConfigSeed = buildUiConfigSeed(envValues);
-        const encryptedConfig = encryptConfigMap(uiConfigSeed);
+        const existingEncryptedConfig = readRuntimeState(stateDbPath, UI_CONFIG_KEY);
+        const existingConfig = decryptConfigMap(existingEncryptedConfig);
+        const mergedConfig = {
+            ...(existingConfig && typeof existingConfig === 'object' ? existingConfig : {}),
+            ...uiConfigSeed,
+        };
+        const encryptedConfig = encryptConfigMap(mergedConfig);
         const mt5ProfilesSeed = buildMt5ProfilesSeed(envValues);
+        const existingMt5Profiles = readRuntimeState(stateDbPath, MT5_PROFILES_KEY);
+
+        const hasSeedProfiles = Object.keys(mt5ProfilesSeed.profiles || {}).length > 0;
+        const hasExistingProfiles = existingMt5Profiles
+            && typeof existingMt5Profiles === 'object'
+            && existingMt5Profiles.profiles
+            && typeof existingMt5Profiles.profiles === 'object'
+            && Object.keys(existingMt5Profiles.profiles).length > 0;
+
+        const finalMt5ProfilesSeed = hasSeedProfiles
+            ? mt5ProfilesSeed
+            : (hasExistingProfiles ? existingMt5Profiles : mt5ProfilesSeed);
 
         writeRuntimeState(stateDbPath, UI_CONFIG_KEY, encryptedConfig);
-        writeRuntimeState(stateDbPath, MT5_PROFILES_KEY, mt5ProfilesSeed);
+        writeRuntimeState(stateDbPath, MT5_PROFILES_KEY, finalMt5ProfilesSeed);
         writeRuntimeState(stateDbPath, SEED_MARKER_KEY, {
             completed: true,
             seededAt: new Date().toISOString(),
@@ -190,9 +283,10 @@ export default async function handler(req, res) {
             message: 'Database seed from env completed.',
             stateDbPath,
             seeded: {
-                uiConfigKeys: Object.keys(uiConfigSeed).length,
-                mt5Profiles: Object.keys(mt5ProfilesSeed.profiles || {}).length,
-                mt5Accounts: Array.isArray(mt5ProfilesSeed.accounts) ? mt5ProfilesSeed.accounts.length : 0,
+                uiConfigKeys: Object.keys(mergedConfig).length,
+                uiConfigKeysFromSeed: Object.keys(uiConfigSeed).length,
+                mt5Profiles: Object.keys(finalMt5ProfilesSeed.profiles || {}).length,
+                mt5Accounts: Array.isArray(finalMt5ProfilesSeed.accounts) ? finalMt5ProfilesSeed.accounts.length : 0,
             },
             forced: force,
         });
