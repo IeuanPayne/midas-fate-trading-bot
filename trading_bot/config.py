@@ -1,11 +1,172 @@
 import json
 import os
+import sqlite3
+import base64
+import hashlib
 from pathlib import Path
 from typing import Any
+
+try:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+except Exception:  # pragma: no cover - runtime guard for missing dependency
+    AESGCM = None
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+_ENCRYPTION_PREFIX = "enc:v1:"
+HAS_DB_UI_CONFIG = False
+HAS_DB_MT5_ACCOUNT_PROFILES = False
+
+
+def _decode_base64_url(text: str) -> bytes:
+    padded = text + ("=" * ((4 - (len(text) % 4)) % 4))
+    return base64.urlsafe_b64decode(padded.encode("utf-8"))
+
+
+def _resolve_encryption_key() -> bytes | None:
+    secret = str(os.getenv("CONFIG_DB_ENCRYPTION_KEY", "") or "").strip()
+    if not secret:
+        return None
+
+    try:
+        decoded = _decode_base64_url(secret)
+        if len(decoded) == 32:
+            return decoded
+    except Exception:
+        pass
+
+    return hashlib.sha256(secret.encode("utf-8")).digest()
+
+
+def _decrypt_config_value(value: Any) -> str | None:
+    text = "" if value is None else str(value)
+    if not text.startswith(_ENCRYPTION_PREFIX):
+        return text
+
+    key = _resolve_encryption_key()
+    if key is None or AESGCM is None:
+        return None
+
+    encoded = text[len(_ENCRYPTION_PREFIX) :]
+    try:
+        payload = _decode_base64_url(encoded)
+        if len(payload) < 29:
+            return None
+        nonce = payload[:12]
+        tag = payload[12:28]
+        ciphertext = payload[28:]
+        plaintext = AESGCM(key).decrypt(nonce, ciphertext + tag, None)
+        return plaintext.decode("utf-8")
+    except Exception:
+        return None
+
+
+def _resolve_state_db_path() -> Path:
+    raw = os.getenv("MT5_STATE_FILE", "mt5_trading_state.db")
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    return Path(__file__).resolve().parents[1] / path
+
+
+def _read_runtime_state_payload(state_key: str) -> dict[str, Any] | None:
+    path = _resolve_state_db_path()
+    if not path.exists():
+        return None
+
+    try:
+        with sqlite3.connect(path) as conn:
+            row = conn.execute(
+                "SELECT payload FROM runtime_state WHERE state_key = ?",
+                (state_key,),
+            ).fetchone()
+    except sqlite3.Error:
+        return None
+
+    if not row:
+        return None
+
+    try:
+        payload = json.loads(row[0])
+    except json.JSONDecodeError:
+        return None
+
+    return payload if isinstance(payload, dict) else None
+
+
+def _load_mt5_account_profile_overrides() -> None:
+    global HAS_DB_MT5_ACCOUNT_PROFILES
+
+    payload = _read_runtime_state_payload("mt5_account_profiles")
+    if not payload:
+        return
+
+    profiles_payload = payload.get("profiles")
+    if not isinstance(profiles_payload, dict):
+        return
+
+    normalized_profiles: dict[str, dict[str, str]] = {}
+    for name, profile in profiles_payload.items():
+        if not isinstance(name, str) or not isinstance(profile, dict):
+            continue
+        profile_name = name.strip()
+        if not profile_name:
+            continue
+
+        encrypted_password = profile.get("password")
+        decrypted_password = _decrypt_config_value(encrypted_password)
+        if decrypted_password is None:
+            # Skip unreadable encrypted entries instead of overriding with bad values.
+            continue
+
+        normalized_profiles[profile_name] = {
+            "login": "" if profile.get("login") is None else str(profile.get("login")),
+            "password": decrypted_password,
+            "server": "" if profile.get("server") is None else str(profile.get("server")),
+            "terminal_path": "" if profile.get("terminal_path") is None else str(profile.get("terminal_path")),
+        }
+
+    if normalized_profiles:
+        os.environ["MT5_ACCOUNT_PROFILES"] = json.dumps(normalized_profiles, sort_keys=True)
+        HAS_DB_MT5_ACCOUNT_PROFILES = True
+
+    accounts = payload.get("accounts")
+    if isinstance(accounts, list):
+        cleaned_accounts = [str(item).strip() for item in accounts if str(item).strip()]
+        if cleaned_accounts:
+            os.environ["MT5_ACCOUNTS"] = ",".join(cleaned_accounts)
+
+    default_account = payload.get("defaultAccount")
+    if isinstance(default_account, str) and default_account.strip():
+        os.environ["MT5_DEFAULT_ACCOUNT"] = default_account.strip()
+
+    selected_account = payload.get("selectedAccount")
+    if isinstance(selected_account, str) and selected_account.strip():
+        os.environ["MT5_ACCOUNT"] = selected_account.strip()
+
+
+def _load_runtime_state_overrides() -> None:
+    global HAS_DB_UI_CONFIG
+
+    payload = _read_runtime_state_payload("ui_config")
+    if not payload:
+        return
+
+    HAS_DB_UI_CONFIG = True
+
+    for key, value in payload.items():
+        if not isinstance(key, str):
+            continue
+        decrypted = _decrypt_config_value(value)
+        if decrypted is None:
+            continue
+        os.environ[key] = decrypted
+
+
+_load_mt5_account_profile_overrides()
+_load_runtime_state_overrides()
 
 
 def _as_bool(value: str, default: bool = False) -> bool:
@@ -218,6 +379,14 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
             raise ValueError("stop-pips must be greater than zero (absolute price distance)")
 
     if mode in ("mt5", "tv-webhook"):
+        if not HAS_DB_UI_CONFIG:
+            raise ValueError(
+                "MT5 mode requires runtime_state.ui_config in MT5_STATE_FILE. Env fallback is disabled."
+            )
+        if not HAS_DB_MT5_ACCOUNT_PROFILES:
+            raise ValueError(
+                "MT5 mode requires runtime_state.mt5_account_profiles in MT5_STATE_FILE. Env fallback is disabled."
+            )
         if not MT5_ENABLED:
             raise ValueError("MT5 mode requires MT5_ENABLED=True")
         resolved_accounts = resolve_mt5_accounts()

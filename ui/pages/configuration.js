@@ -131,6 +131,10 @@ export default function ConfigurationPage() {
     const [loading, setLoading] = useState(true);
     const [revealedSecrets, setRevealedSecrets] = useState({});
     const [isAdmin, setIsAdmin] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
+    const [auditRows, setAuditRows] = useState([]);
+    const [auditPagination, setAuditPagination] = useState({ page: 1, limit: 15, total: 0, totalPages: 1 });
+    const [auditLoading, setAuditLoading] = useState(false);
 
     const loadConfig = async () => {
         setLoading(true);
@@ -138,6 +142,27 @@ export default function ConfigurationPage() {
         const data = await res.json();
         setValues(data.values || {});
         setLoading(false);
+    };
+
+    const loadAudit = async (page = 1) => {
+        if (!isAdmin) {
+            return;
+        }
+        setAuditLoading(true);
+        try {
+            const res = await fetch(`/api/config-audit?page=${page}&limit=15`);
+            const data = await res.json();
+            if (!res.ok) {
+                setStatusMessage(data.message || 'Unable to load audit history.');
+                return;
+            }
+            setAuditRows(Array.isArray(data.rows) ? data.rows : []);
+            setAuditPagination(data.pagination || { page: 1, limit: 15, total: 0, totalPages: 1 });
+        } catch {
+            setStatusMessage('Unable to load audit history.');
+        } finally {
+            setAuditLoading(false);
+        }
     };
 
     const loadViewer = async () => {
@@ -153,6 +178,12 @@ export default function ConfigurationPage() {
         loadConfig();
         loadViewer();
     }, []);
+
+    useEffect(() => {
+        if (isAdmin) {
+            loadAudit(1);
+        }
+    }, [isAdmin]);
 
     const activeFields = useMemo(() => {
         const section = SECTIONS.find((s) => s.id === activeSection);
@@ -187,14 +218,56 @@ export default function ConfigurationPage() {
     };
 
     const saveChanges = async () => {
+        setIsSaving(true);
         setStatusMessage('Saving configuration...');
-        const res = await fetch('/api/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(values),
-        });
-        const data = await res.json();
-        setStatusMessage(data.message || 'Saved.');
+        try {
+            const res = await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(values),
+            });
+            const data = await res.json();
+            setStatusMessage(data.message || 'Saved.');
+            await loadAudit(1);
+            return res.ok;
+        } catch {
+            setStatusMessage('Failed to save configuration.');
+            return false;
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const saveAndRestart = async () => {
+        setIsSaving(true);
+        setStatusMessage('Saving configuration...');
+        try {
+            const saveRes = await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(values),
+            });
+            const saveData = await saveRes.json();
+            if (!saveRes.ok) {
+                setStatusMessage(saveData.message || 'Failed to save configuration.');
+                return;
+            }
+            await loadAudit(1);
+
+            setStatusMessage('Saved. Sending restart command...');
+            const restartRes = await fetch('/api/restart', { method: 'POST' });
+            const restartData = await restartRes.json();
+            if (!restartRes.ok) {
+                setStatusMessage(`Saved, but restart failed: ${restartData.message || 'unknown error'}`);
+                return;
+            }
+
+            setStatusMessage(`Saved and restart sent: ${restartData.message || 'Restart command sent.'}`);
+        } catch {
+            setStatusMessage('Save and restart failed.');
+        } finally {
+            setIsSaving(false);
+        }
     };
 
     const updateSymbolOverrideField = (symbol, fieldKey, fieldType, rawValue) => {
@@ -227,12 +300,13 @@ export default function ConfigurationPage() {
                             <span>Midas Fate</span>
                         </div>
                         <h1>Configuration Center</h1>
-                        <p>Edit runtime settings by category and save to deployment env file.</p>
+                        <p>Edit runtime settings by category and save them to the runtime configuration database.</p>
                     </div>
                     <div className="status-actions">
                         <a href="/" className="btn-outline">Back to Dashboard</a>
                         {isAdmin ? <a href="/users" className="btn-outline">Manage Users</a> : null}
-                        <button className="btn-gold" onClick={saveChanges}>Save All</button>
+                        <button className="btn-gold" onClick={saveChanges} disabled={isSaving}>Save All</button>
+                        <button className="btn-outline" onClick={saveAndRestart} disabled={isSaving}>Save and Restart Bot</button>
                         <button
                             className="btn-outline"
                             onClick={async () => {
@@ -347,6 +421,61 @@ export default function ConfigurationPage() {
                 ) : null}
 
                 {statusMessage ? <p className="toast">{statusMessage}</p> : null}
+
+                {isAdmin ? (
+                    <section className="audit-panel">
+                        <div className="audit-panel-head">
+                            <h3>Configuration Audit Trail</h3>
+                            <div className="audit-head-actions">
+                                <span className="muted">{auditPagination.total || 0} changes recorded</span>
+                                <button type="button" className="btn-outline" onClick={() => loadAudit(auditPagination.page || 1)}>
+                                    Refresh
+                                </button>
+                            </div>
+                        </div>
+
+                        {auditLoading ? (
+                            <p className="muted">Loading audit history...</p>
+                        ) : auditRows.length === 0 ? (
+                            <p className="muted">No config changes recorded yet.</p>
+                        ) : (
+                            <div className="audit-list">
+                                {auditRows.map((row) => (
+                                    <article className="audit-entry" key={row.id}>
+                                        <div className="audit-entry-head">
+                                            <strong>#{row.id}</strong>
+                                            <span className="muted">{row.changedAt || 'Unknown time'}</span>
+                                            <span className="muted">by {row.changedBy || 'unknown'}</span>
+                                        </div>
+                                        <p className="audit-keys">{Array.isArray(row.changedKeys) ? row.changedKeys.join(', ') : ''}</p>
+                                    </article>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="audit-pagination">
+                            <button
+                                type="button"
+                                className="btn-outline"
+                                disabled={auditLoading || (auditPagination.page || 1) <= 1}
+                                onClick={() => loadAudit(Math.max(1, (auditPagination.page || 1) - 1))}
+                            >
+                                Previous
+                            </button>
+                            <span className="muted">
+                                Page {auditPagination.page || 1} of {auditPagination.totalPages || 1}
+                            </span>
+                            <button
+                                type="button"
+                                className="btn-outline"
+                                disabled={auditLoading || (auditPagination.page || 1) >= (auditPagination.totalPages || 1)}
+                                onClick={() => loadAudit(Math.min(auditPagination.totalPages || 1, (auditPagination.page || 1) + 1))}
+                            >
+                                Next
+                            </button>
+                        </div>
+                    </section>
+                ) : null}
             </section>
         </main>
     );

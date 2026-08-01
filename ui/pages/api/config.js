@@ -1,65 +1,117 @@
-import fs from 'fs';
-import path from 'path';
-import { getDeploymentEnvPath, getProjectRoot, parseEnvFile, readPythonRuntimeConfig, readRuntimeConfigSnapshot } from '../../lib/serverRuntime';
+import { readSessionCookie, verifySessionToken } from '../../lib/auth';
+import {
+    appendConfigAuditEntry,
+    getDeploymentEnvPath,
+    getProjectRoot,
+    parseEnvFile,
+    readPythonRuntimeConfig,
+    readRuntimeConfigSnapshot,
+    readRuntimeState,
+    resolveStateDbPath,
+    writeRuntimeState,
+} from '../../lib/serverRuntime';
+import { decryptConfigMap, encryptConfigMap, maskConfigValueForAudit } from '../../lib/configCrypto';
 
-function resolveStateDbPath(envMap, projectRoot) {
-    const raw = envMap.MT5_STATE_FILE || 'mt5_trading_state.db';
-    if (path.isAbsolute(raw)) {
-        return raw;
+async function requireAdmin(req) {
+    const token = readSessionCookie({
+        cookies: {
+            get: (name) => ({ value: req.cookies?.[name] || '' }),
+        },
+    });
+
+    const session = await verifySessionToken(token);
+    if (!session) {
+        return { ok: false, status: 401, message: 'Authentication required.' };
     }
-    return path.join(projectRoot, raw);
+    if (session.role !== 'admin') {
+        return { ok: false, status: 403, message: 'Admin access required.' };
+    }
+
+    return { ok: true, session };
 }
 
-export default function handler(req, res) {
+function buildChangeSummary(previousValues, nextValues) {
+    const changedKeys = [];
+    const summary = {};
+    const keys = new Set([...Object.keys(previousValues || {}), ...Object.keys(nextValues || {})]);
+
+    for (const key of keys) {
+        const oldValue = String(previousValues?.[key] ?? '');
+        const newValue = String(nextValues?.[key] ?? '');
+        if (oldValue === newValue) {
+            continue;
+        }
+
+        changedKeys.push(key);
+        summary[key] = {
+            old: maskConfigValueForAudit(key, oldValue),
+            new: maskConfigValueForAudit(key, newValue),
+            sensitive: maskConfigValueForAudit(key, 'x') === '[REDACTED]',
+        };
+    }
+
+    changedKeys.sort((left, right) => left.localeCompare(right));
+    return { changedKeys, summary };
+}
+
+export default async function handler(req, res) {
     if (req.method !== 'POST' && req.method !== 'GET') {
         res.status(405).json({ message: 'Method not allowed' });
         return;
     }
 
+    const auth = await requireAdmin(req);
+    if (!auth.ok) {
+        res.status(auth.status).json({ message: auth.message });
+        return;
+    }
+
     const envPath = getDeploymentEnvPath();
     const projectRoot = getProjectRoot();
+    const values = parseEnvFile(envPath);
+    const stateDbPath = resolveStateDbPath(values, projectRoot);
 
     if (req.method === 'GET') {
-        const values = parseEnvFile(envPath);
         const pythonRuntimeConfig = readPythonRuntimeConfig(envPath);
+        const dbConfigRaw = readRuntimeState(stateDbPath, 'ui_config');
+        const dbConfig = decryptConfigMap(dbConfigRaw);
         const runtimeConfig = Object.keys(pythonRuntimeConfig).length > 0
             ? pythonRuntimeConfig
-            : readRuntimeConfigSnapshot(resolveStateDbPath(values, projectRoot));
-        const mergedValues = runtimeConfig && Object.keys(runtimeConfig).length > 0 ? { ...values, ...runtimeConfig } : values;
+            : readRuntimeConfigSnapshot(stateDbPath);
+        const mergedValues = {
+            ...(dbConfig && typeof dbConfig === 'object' ? dbConfig : {}),
+            ...(runtimeConfig && typeof runtimeConfig === 'object' ? runtimeConfig : {}),
+        };
         res.status(200).json({ values: mergedValues });
         return;
     }
 
-    const lines = [];
+    const incoming = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const normalized = Object.fromEntries(
+        Object.entries(incoming)
+            .filter(([key]) => typeof key === 'string' && key.trim())
+            .map(([key, value]) => [key, value == null ? '' : String(value)]),
+    );
 
-    if (fs.existsSync(envPath)) {
-        lines.push(...fs.readFileSync(envPath, 'utf8').split(/\r?\n/));
-    }
+    try {
+        const previousEncrypted = readRuntimeState(stateDbPath, 'ui_config');
+        const previousPlain = decryptConfigMap(previousEncrypted);
+        const nextEncrypted = encryptConfigMap(normalized);
+        writeRuntimeState(stateDbPath, 'ui_config', nextEncrypted);
 
-    const incoming = req.body || {};
-    const updated = new Map();
-
-    for (const line of lines) {
-        if (!line || line.startsWith('#')) {
-            continue;
+        const { changedKeys, summary } = buildChangeSummary(previousPlain, normalized);
+        if (changedKeys.length > 0) {
+            appendConfigAuditEntry(stateDbPath, {
+                changedAt: new Date().toISOString(),
+                changedBy: auth.session.username,
+                source: 'ui.config',
+                changedKeys,
+                payload: summary,
+            });
         }
-        const idx = line.indexOf('=');
-        if (idx > 0) {
-            const key = line.slice(0, idx);
-            updated.set(key, line);
-        }
-    }
 
-    for (const [key, value] of Object.entries(incoming)) {
-        updated.set(key, `${key}=${value}`);
+        res.status(200).json({ message: 'Configuration saved to database. Restart the bot to apply updates.', changedKeys });
+    } catch (error) {
+        res.status(500).json({ message: error.message || 'Failed to save configuration to database.' });
     }
-
-    const output = [];
-    for (const [key, value] of updated.entries()) {
-        output.push(value);
-    }
-    output.push('');
-
-    fs.writeFileSync(envPath, output.join('\n'));
-    res.status(200).json({ message: 'Configuration saved successfully.' });
 }

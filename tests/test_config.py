@@ -35,6 +35,8 @@ def _set_valid_runtime_constants(monkeypatch):
     monkeypatch.setattr(config, "TV_WEBHOOK_PORT", 8080)
     monkeypatch.setattr(config, "BINANCE_TESTNET", True)
     monkeypatch.setattr(config, "ALLOW_LIVE_TRADING", False)
+    monkeypatch.setattr(config, "HAS_DB_UI_CONFIG", True)
+    monkeypatch.setattr(config, "HAS_DB_MT5_ACCOUNT_PROFILES", True)
 
 
 def test_parser_helpers():

@@ -51,7 +51,7 @@ export async function middleware(request) {
         return isProtectedApi ? apiUnauthenticated() : pageRedirect(request, pathname);
     }
 
-    if ((pathname === '/users' || pathname === '/api/users' || pathname === '/api/mt5-accounts' || pathname === '/api/restart') && session.role !== 'admin') {
+    if ((pathname === '/users' || pathname === '/configuration' || pathname === '/api/users' || pathname === '/api/mt5-accounts' || pathname === '/api/restart' || pathname === '/api/config' || pathname === '/api/config-audit' || pathname === '/api/seed-config-from-env') && session.role !== 'admin') {
         return isProtectedApi ? apiForbidden('Admin access required.') : pageRedirect(request, '/login');
     }
 

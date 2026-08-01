@@ -1,7 +1,15 @@
-import fs from 'fs';
-
 import { loadUsers, saveUsers } from '../../lib/userStore.js';
-import { getDeploymentEnvPath, parseEnvFile } from '../../lib/serverRuntime.js';
+import {
+    getDeploymentEnvPath,
+    getProjectRoot,
+    parseEnvFile,
+    readRuntimeState,
+    resolveStateDbPath,
+    writeRuntimeState,
+} from '../../lib/serverRuntime.js';
+import { decryptConfigValue, encryptConfigValue } from '../../lib/configCrypto.js';
+
+const MT5_PROFILES_STATE_KEY = 'mt5_account_profiles';
 
 function badRequest(res, message) {
     res.status(400).json({ message });
@@ -34,70 +42,104 @@ function mergeUnique(values) {
     return result;
 }
 
-function readEnvLines(envPath) {
-    return fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8').split(/\r?\n/) : [];
-}
-
-function writeEnvValues(envPath, updates) {
-    const lines = readEnvLines(envPath);
-    const keys = Object.keys(updates);
-    const nextLines = lines.slice();
-
-    keys.forEach((key) => {
-        let found = false;
-        for (let index = 0; index < nextLines.length; index += 1) {
-            const line = nextLines[index];
-            if (!line || line.trimStart().startsWith('#')) {
-                continue;
-            }
-            const sep = line.indexOf('=');
-            if (sep <= 0) {
-                continue;
-            }
-            const existingKey = line.slice(0, sep).trim();
-            if (existingKey !== key) {
-                continue;
-            }
-            nextLines[index] = `${key}=${updates[key]}`;
-            found = true;
-            break;
-        }
-        if (!found) {
-            nextLines.push(`${key}=${updates[key]}`);
-        }
-    });
-
-    fs.writeFileSync(envPath, `${nextLines.join('\n').replace(/\n*$/, '\n')}`, 'utf8');
-}
-
-function parseAccountProfiles(rawValue) {
-    if (!rawValue) {
-        return {};
-    }
-
-    try {
-        const parsed = JSON.parse(String(rawValue));
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            return {};
-        }
-        return parsed;
-    } catch {
-        return {};
-    }
-}
-
 function normalizeProfileName(value) {
     return String(value || '').trim();
 }
 
-function getProfilesFromEnv() {
+function decryptProfilePassword(value) {
+    const text = String(value || '');
+    if (!text) {
+        return '';
+    }
+
+    if (!text.startsWith('enc:v1:')) {
+        return text;
+    }
+
+    try {
+        return decryptConfigValue(text);
+    } catch (error) {
+        throw new Error(error?.message || 'Unable to decrypt MT5 profile password.');
+    }
+}
+
+function sanitizeProfiles(input) {
+    const result = {};
+    const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+
+    for (const [name, profile] of Object.entries(source)) {
+        const profileName = normalizeProfileName(name);
+        if (!profileName || !profile || typeof profile !== 'object' || Array.isArray(profile)) {
+            continue;
+        }
+
+        result[profileName] = {
+            login: String(profile.login || '').trim(),
+            password: String(profile.password || ''),
+            server: String(profile.server || '').trim(),
+            terminal_path: String(profile.terminal_path || ''),
+        };
+    }
+
+    return result;
+}
+
+function readProfilesFromDb(stateDbPath) {
+    const raw = readRuntimeState(stateDbPath, MT5_PROFILES_STATE_KEY);
+    const payload = raw && typeof raw === 'object' ? raw : {};
+    const profiles = sanitizeProfiles(payload.profiles);
+    const accountOptions = Array.isArray(payload.accounts) ? payload.accounts.map((item) => String(item || '').trim()).filter(Boolean) : [];
+    const defaultAccount = normalizeProfileName(payload.defaultAccount || '');
+    const selectedAccount = normalizeProfileName(payload.selectedAccount || '');
+
+    const decryptedProfiles = {};
+    for (const [name, profile] of Object.entries(profiles)) {
+        const decryptedPassword = decryptProfilePassword(profile.password);
+        decryptedProfiles[name] = {
+            ...profile,
+            password: decryptedPassword,
+        };
+    }
+
+    return {
+        profiles: decryptedProfiles,
+        accountOptions,
+        defaultAccount,
+        selectedAccount,
+    };
+}
+
+function persistProfilesToDb(stateDbPath, payload) {
+    const profiles = sanitizeProfiles(payload.profiles);
+    const encryptedProfiles = {};
+    for (const [name, profile] of Object.entries(profiles)) {
+        encryptedProfiles[name] = {
+            ...profile,
+            password: profile.password ? encryptConfigValue(profile.password) : '',
+        };
+    }
+
+    writeRuntimeState(stateDbPath, MT5_PROFILES_STATE_KEY, {
+        profiles: encryptedProfiles,
+        accounts: Array.isArray(payload.accounts) ? payload.accounts : [],
+        defaultAccount: normalizeProfileName(payload.defaultAccount || ''),
+        selectedAccount: normalizeProfileName(payload.selectedAccount || ''),
+        updatedAt: new Date().toISOString(),
+    });
+}
+
+function getProfilesFromState() {
     const envPath = getDeploymentEnvPath();
     const envValues = parseEnvFile(envPath);
-    const profiles = parseAccountProfiles(envValues.MT5_ACCOUNT_PROFILES);
+    const stateDbPath = resolveStateDbPath(envValues, getProjectRoot());
+
+    const dbState = readProfilesFromDb(stateDbPath);
+    const profiles = dbState.profiles;
+
     const accountOptions = mergeUnique([
-        envValues.MT5_DEFAULT_ACCOUNT,
-        envValues.MT5_ACCOUNT,
-        ...splitCsv(envValues.MT5_ACCOUNTS),
+        dbState.defaultAccount,
+        dbState.selectedAccount,
+        ...dbState.accountOptions,
         ...Object.keys(profiles),
         ...loadUsers().map((user) => user.mt5Account),
     ]);
@@ -114,33 +156,35 @@ function getProfilesFromEnv() {
         .sort((left, right) => left.name.localeCompare(right.name));
 
     return {
-        envPath,
-        envValues,
+        stateDbPath,
+        dbState,
         profiles,
         accountOptions,
         list,
     };
 }
 
-function persistProfilesAndAccounts(envPath, envValues, profiles, options = {}) {
+function persistProfilesAndAccounts(stateDbPath, dbState, profiles, options = {}) {
     const excluded = new Set(
         (options.excludeAccounts || []).map((value) => String(value || '').trim().toLowerCase()).filter(Boolean),
     );
-    const currentAccounts = splitCsv(envValues.MT5_ACCOUNTS).filter(
+    const currentAccounts = (dbState.accountOptions || []).filter(
         (value) => !excluded.has(String(value || '').trim().toLowerCase()),
     );
 
     const accountOptions = mergeUnique([
-        envValues.MT5_DEFAULT_ACCOUNT,
-        envValues.MT5_ACCOUNT,
+        dbState.defaultAccount,
+        dbState.selectedAccount,
         ...currentAccounts,
         ...Object.keys(profiles),
         ...loadUsers().map((user) => user.mt5Account),
     ]);
 
-    writeEnvValues(envPath, {
-        MT5_ACCOUNT_PROFILES: JSON.stringify(profiles),
-        MT5_ACCOUNTS: accountOptions.join(','),
+    persistProfilesToDb(stateDbPath, {
+        profiles,
+        accounts: accountOptions,
+        defaultAccount: dbState.defaultAccount,
+        selectedAccount: dbState.selectedAccount,
     });
 
     return accountOptions;
@@ -149,7 +193,7 @@ function persistProfilesAndAccounts(envPath, envValues, profiles, options = {}) 
 export default function handler(req, res) {
     if (req.method === 'GET') {
         try {
-            const { list, accountOptions } = getProfilesFromEnv();
+            const { list, accountOptions } = getProfilesFromState();
             res.status(200).json({ accounts: list, accountOptions });
         } catch (error) {
             badRequest(res, error.message || 'Unable to load MT5 account profiles.');
@@ -159,7 +203,7 @@ export default function handler(req, res) {
 
     if (req.method === 'POST') {
         try {
-            const { envPath, envValues, profiles } = getProfilesFromEnv();
+            const { stateDbPath, dbState, profiles } = getProfilesFromState();
             const body = req.body || {};
             const name = normalizeProfileName(body.name);
             const login = String(body.login || '').trim();
@@ -184,7 +228,7 @@ export default function handler(req, res) {
                 terminal_path: terminalPath,
             };
 
-            const accountOptions = persistProfilesAndAccounts(envPath, envValues, profiles);
+            const accountOptions = persistProfilesAndAccounts(stateDbPath, dbState, profiles);
             res.status(201).json({
                 message: 'MT5 account profile created.',
                 account: { name, login, server, terminalPath, hasPassword: true },
@@ -198,7 +242,7 @@ export default function handler(req, res) {
 
     if (req.method === 'PATCH') {
         try {
-            const { envPath, envValues, profiles } = getProfilesFromEnv();
+            const { stateDbPath, dbState, profiles } = getProfilesFromState();
             const body = req.body || {};
             const name = normalizeProfileName(body.name);
             const nextName = normalizeProfileName(body.nextName || name);
@@ -252,7 +296,7 @@ export default function handler(req, res) {
                 saveUsers(users);
             }
 
-            const accountOptions = persistProfilesAndAccounts(envPath, envValues, profiles, { excludeAccounts: [name] });
+            const accountOptions = persistProfilesAndAccounts(stateDbPath, dbState, profiles, { excludeAccounts: [name] });
             res.status(200).json({
                 message: 'MT5 account profile updated.',
                 account: {
@@ -272,7 +316,7 @@ export default function handler(req, res) {
 
     if (req.method === 'DELETE') {
         try {
-            const { envPath, envValues, profiles } = getProfilesFromEnv();
+            const { stateDbPath, dbState, profiles } = getProfilesFromState();
             const body = req.body || {};
             const name = normalizeProfileName(req.query.name || body.name || '');
             if (!name) {
@@ -291,7 +335,7 @@ export default function handler(req, res) {
             }
 
             delete profiles[name];
-            const accountOptions = persistProfilesAndAccounts(envPath, envValues, profiles, { excludeAccounts: [name] });
+            const accountOptions = persistProfilesAndAccounts(stateDbPath, dbState, profiles, { excludeAccounts: [name] });
             res.status(200).json({ message: 'MT5 account profile deleted.', accountOptions });
         } catch (error) {
             badRequest(res, error.message || 'Unable to delete MT5 account profile.');

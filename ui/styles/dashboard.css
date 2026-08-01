@@ -474,6 +474,13 @@ a {
     color: var(--gold);
 }
 
+.btn-gold:disabled,
+.btn-outline:disabled,
+.action-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
 .quick-actions {
     display: grid;
     align-content: start;
@@ -757,6 +764,71 @@ a {
     border: 1px solid var(--line);
     border-radius: 12px;
     overflow: hidden;
+}
+
+.audit-panel {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+    display: grid;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.audit-panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.audit-panel-head h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.audit-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.audit-list {
+    display: grid;
+    gap: 8px;
+}
+
+.audit-entry {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px;
+    background: rgba(255, 255, 255, 0.02);
+    display: grid;
+    gap: 6px;
+}
+
+.audit-entry-head {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: baseline;
+}
+
+.audit-keys {
+    margin: 0;
+    font-size: 0.9rem;
+    color: #d9e2f8;
+    word-break: break-word;
+}
+
+.audit-pagination {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
 }
 
 .users-row {

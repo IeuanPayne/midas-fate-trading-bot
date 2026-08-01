@@ -362,7 +362,7 @@ print(json.dumps({'openPositions': open_positions, 'totalVolume': total_volume})
     }
 }
 
-function readRuntimeState(dbPath, key) {
+export function readRuntimeState(dbPath, key) {
     if (!dbPath || !fs.existsSync(dbPath)) {
         return {};
     }
@@ -393,6 +393,102 @@ else:
     } catch {
         return {};
     }
+}
+
+export function writeRuntimeState(dbPath, key, value) {
+    if (!dbPath || !key) {
+        throw new Error('Database path and state key are required.');
+    }
+
+    const parentDir = path.dirname(dbPath);
+    if (!fs.existsSync(parentDir)) {
+        fs.mkdirSync(parentDir, { recursive: true });
+    }
+
+    const script = `
+import json
+import sqlite3
+import sys
+
+db_path = sys.argv[1]
+state_key = sys.argv[2]
+payload = json.loads(sys.argv[3])
+
+conn = sqlite3.connect(db_path)
+cur = conn.cursor()
+cur.execute(
+    'CREATE TABLE IF NOT EXISTS runtime_state (state_key TEXT PRIMARY KEY, payload TEXT NOT NULL)'
+)
+cur.execute(
+    'INSERT INTO runtime_state(state_key, payload) VALUES(?, ?) ON CONFLICT(state_key) DO UPDATE SET payload=excluded.payload',
+    (state_key, json.dumps(payload, sort_keys=True)),
+)
+conn.commit()
+conn.close()
+`;
+
+    execFileSync('python', ['-c', script, dbPath, key, JSON.stringify(value || {})], { encoding: 'utf8' });
+}
+
+export function appendConfigAuditEntry(dbPath, entry) {
+    if (!dbPath) {
+        throw new Error('Database path is required.');
+    }
+
+    const script = `
+import json
+import sqlite3
+import sys
+
+db_path = sys.argv[1]
+changed_at = sys.argv[2]
+changed_by = sys.argv[3]
+source = sys.argv[4]
+changed_keys = json.loads(sys.argv[5])
+payload = json.loads(sys.argv[6])
+
+conn = sqlite3.connect(db_path)
+cur = conn.cursor()
+cur.execute(
+    '''
+    CREATE TABLE IF NOT EXISTS config_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        changed_at TEXT NOT NULL,
+        changed_by TEXT NOT NULL,
+        source TEXT NOT NULL,
+        changed_keys TEXT NOT NULL,
+        payload TEXT NOT NULL
+    )
+    '''
+)
+cur.execute(
+    'INSERT INTO config_audit(changed_at, changed_by, source, changed_keys, payload) VALUES(?, ?, ?, ?, ?)',
+    (
+        changed_at,
+        changed_by,
+        source,
+        json.dumps(changed_keys, sort_keys=True),
+        json.dumps(payload, sort_keys=True),
+    ),
+)
+conn.commit()
+conn.close()
+`;
+
+    execFileSync(
+        'python',
+        [
+            '-c',
+            script,
+            dbPath,
+            String(entry?.changedAt || new Date().toISOString()),
+            String(entry?.changedBy || 'unknown'),
+            String(entry?.source || 'ui.config'),
+            JSON.stringify(Array.isArray(entry?.changedKeys) ? entry.changedKeys : []),
+            JSON.stringify(entry?.payload && typeof entry.payload === 'object' ? entry.payload : {}),
+        ],
+        { encoding: 'utf8' },
+    );
 }
 
 export function readRuntimeConfigSnapshot(dbPath) {
@@ -482,7 +578,7 @@ print(json.dumps(snapshot))
     }
 }
 
-function resolveStateDbPath(envMap, projectRoot) {
+export function resolveStateDbPath(envMap, projectRoot) {
     const raw = envMap.MT5_STATE_FILE || 'mt5_trading_state.db';
     if (path.isAbsolute(raw)) {
         return raw;
