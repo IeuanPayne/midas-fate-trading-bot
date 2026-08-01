@@ -4,6 +4,7 @@ const NAV_ITEMS = [
     { id: 'dashboard', label: 'Dashboard', tag: 'DB', href: '/' },
     { id: 'positions', label: 'Positions', tag: 'PS', href: '/positions' },
     { id: 'configuration', label: 'Configuration', tag: 'CF', href: '/configuration' },
+    { id: 'seed', label: 'DB Seed', tag: 'SD', href: '/seed', adminOnly: true },
     { id: 'risk', label: 'Risk Management', tag: 'RK', href: '/configuration' },
     { id: 'strategies', label: 'Strategies', tag: 'ST', href: '/configuration' },
     { id: 'logs', label: 'Logs', tag: 'LG', href: '/status' },
@@ -11,7 +12,7 @@ const NAV_ITEMS = [
     { id: 'alerts', label: 'Alerts', tag: 'AL', href: '/configuration' },
     { id: 'backups', label: 'Backups', tag: 'BK', href: '/configuration' },
     { id: 'settings', label: 'Settings', tag: 'SG', href: '/configuration' },
-    { id: 'users', label: 'Users', tag: 'US', href: '/users' },
+    { id: 'users', label: 'Users', tag: 'US', href: '/users', adminOnly: true },
 ];
 
 const SUMMARY_FIELDS = [
@@ -111,6 +112,7 @@ export default function Home() {
     });
     const [configValues, setConfigValues] = useState({});
     const [viewer, setViewer] = useState({ username: '', role: 'user', mt5Account: '' });
+    const [seedStatus, setSeedStatus] = useState({ completed: false, seededAt: '', seededBy: '', source: '', loading: false });
 
     const statusClass = runtime.running ? 'ok' : 'bad';
     const statusLabel = runtime.running ? 'RUNNING' : 'STOPPED';
@@ -143,6 +145,34 @@ export default function Home() {
         }
     };
 
+    const loadSeedStatus = async () => {
+        if (!isAdmin) {
+            return;
+        }
+
+        setSeedStatus((prev) => ({ ...prev, loading: true }));
+        try {
+            const res = await fetch('/api/seed-status');
+            const data = await res.json();
+            if (!res.ok) {
+                setStatusMessage(data.message || 'Unable to load DB seed status.');
+                setSeedStatus((prev) => ({ ...prev, loading: false }));
+                return;
+            }
+
+            setSeedStatus({
+                completed: Boolean(data.completed),
+                seededAt: String(data.seededAt || ''),
+                seededBy: String(data.seededBy || ''),
+                source: String(data.source || ''),
+                loading: false,
+            });
+        } catch {
+            setSeedStatus((prev) => ({ ...prev, loading: false }));
+            setStatusMessage('Unable to load DB seed status.');
+        }
+    };
+
     useEffect(() => {
         loadRuntime();
         loadConfig();
@@ -156,7 +186,13 @@ export default function Home() {
     const linkedMt5Account = String(viewer.mt5Account || '').trim();
 
     const navItems = useMemo(() => {
-        return NAV_ITEMS.filter((item) => item.id !== 'users' || isAdmin);
+        return NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+    }, [isAdmin]);
+
+    useEffect(() => {
+        if (isAdmin) {
+            loadSeedStatus();
+        }
     }, [isAdmin]);
 
     useEffect(() => {
@@ -367,6 +403,28 @@ export default function Home() {
 
                     <article className="panel quick-actions panel-animate delay-3">
                         <h3>Quick Actions</h3>
+                        {isAdmin ? (
+                            <div className="seed-status-card">
+                                <div className="seed-status-head">
+                                    <strong>DB Seed Status</strong>
+                                    <button className="btn-outline" onClick={loadSeedStatus} disabled={seedStatus.loading}>
+                                        {seedStatus.loading ? 'Refreshing...' : 'Refresh'}
+                                    </button>
+                                </div>
+                                <p className={seedStatus.completed ? 'ok' : 'bad'}>
+                                    {seedStatus.completed ? 'Completed' : 'Not completed'}
+                                </p>
+                                {seedStatus.completed ? (
+                                    <p className="muted">
+                                        {seedStatus.seededAt ? `At ${seedStatus.seededAt}` : ''}
+                                        {seedStatus.seededBy ? ` by ${seedStatus.seededBy}` : ''}
+                                    </p>
+                                ) : (
+                                    <p className="muted">Run one-time seed from the DB Seed page.</p>
+                                )}
+                                <a className="action-btn" href="/seed">Open DB Seed Tool</a>
+                            </div>
+                        ) : null}
                         {isAdmin ? <button className="action-btn warning" onClick={restartBot}>Restart Bot</button> : null}
                         <button className="action-btn" onClick={reloadConfig}>Reload Configuration</button>
                         <button className="action-btn" onClick={loadRuntime}>Sync Runtime</button>

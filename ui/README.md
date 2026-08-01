@@ -46,3 +46,4 @@ curl -X POST -b "mf_session=<admin-session-cookie>" https://<your-ui-host>/api/s
 
 - Default behavior: one-time only (returns 409 if already seeded).
 - Intentional reseed: add `?force=true`.
+- UI path: open `/seed` as admin and click **Seed DB From Env**.

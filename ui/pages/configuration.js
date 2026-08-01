@@ -304,6 +304,7 @@ export default function ConfigurationPage() {
                     </div>
                     <div className="status-actions">
                         <a href="/" className="btn-outline">Back to Dashboard</a>
+                        {isAdmin ? <a href="/seed" className="btn-outline">Seed DB</a> : null}
                         {isAdmin ? <a href="/users" className="btn-outline">Manage Users</a> : null}
                         <button className="btn-gold" onClick={saveChanges} disabled={isSaving}>Save All</button>
                         <button className="btn-outline" onClick={saveAndRestart} disabled={isSaving}>Save and Restart Bot</button>

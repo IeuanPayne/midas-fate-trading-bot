@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { readSessionCookie, verifySessionToken } from './lib/auth.js';
 
 const PUBLIC_PATHS = new Set(['/login', '/api/login', '/api/logout']);
-const PROTECTED_PAGE_PATHS = new Set(['/', '/status', '/positions', '/configuration', '/users']);
+const PROTECTED_PAGE_PATHS = new Set(['/', '/status', '/positions', '/configuration', '/seed', '/users']);
 
 async function getSession(request) {
     const token = readSessionCookie(request);
@@ -51,7 +51,7 @@ export async function middleware(request) {
         return isProtectedApi ? apiUnauthenticated() : pageRedirect(request, pathname);
     }
 
-    if ((pathname === '/users' || pathname === '/configuration' || pathname === '/api/users' || pathname === '/api/mt5-accounts' || pathname === '/api/restart' || pathname === '/api/config' || pathname === '/api/config-audit' || pathname === '/api/seed-config-from-env') && session.role !== 'admin') {
+    if ((pathname === '/users' || pathname === '/configuration' || pathname === '/seed' || pathname === '/api/users' || pathname === '/api/mt5-accounts' || pathname === '/api/restart' || pathname === '/api/config' || pathname === '/api/config-audit' || pathname === '/api/seed-config-from-env' || pathname === '/api/seed-status') && session.role !== 'admin') {
         return isProtectedApi ? apiForbidden('Admin access required.') : pageRedirect(request, '/login');
     }
 
@@ -59,5 +59,5 @@ export async function middleware(request) {
 }
 
 export const config = {
-    matcher: ['/', '/status', '/positions', '/configuration', '/users', '/login', '/api/:path*'],
+    matcher: ['/', '/status', '/positions', '/configuration', '/seed', '/users', '/login', '/api/:path*'],
 };

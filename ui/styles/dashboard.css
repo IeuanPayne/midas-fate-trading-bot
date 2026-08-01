@@ -831,6 +831,38 @@ a {
     flex-wrap: wrap;
 }
 
+.seed-status-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px;
+    background: rgba(255, 255, 255, 0.02);
+    display: grid;
+    gap: 8px;
+}
+
+.seed-status-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.seed-status-card p {
+    margin: 0;
+}
+
+.seed-toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+}
+
+.seed-toggle-row input {
+    width: 16px;
+    height: 16px;
+}
+
 .users-row {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 0.9fr 0.9fr 1.1fr;
     align-items: center;
