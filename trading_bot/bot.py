@@ -232,6 +232,12 @@ def _log_tv_webhook_startup_config(
         "TVWebhook symbol overrides: symbols={}",
         sorted(list((settings.symbol_overrides or {}).keys())),
     )
+    if TV_ALLOWED_SYMBOLS and not (settings.symbol_overrides or {}):
+        logger.warning(
+            "TVWebhook symbol overrides are empty while TV_ALLOWED_SYMBOLS has {} symbols. "
+            "Check runtime_state.ui_config TV_SYMBOL_OVERRIDES JSON or reseed/save config.",
+            len(TV_ALLOWED_SYMBOLS),
+        )
 
 
 def _parse_tv_symbol_overrides(raw: str) -> dict:
