@@ -1,6 +1,26 @@
 import { readSessionCookie, verifySessionToken } from '../../lib/auth.js';
 import { loadUsers } from '../../lib/userStore.js';
-import { buildRuntimeSnapshot } from '../../lib/serverRuntime';
+import {
+    buildRuntimeSnapshot,
+    getDeploymentEnvPath,
+    getProjectRoot,
+    parseEnvFile,
+    resolveMainMt5Account,
+} from '../../lib/serverRuntime';
+
+import path from 'path';
+
+function resolveStateDbPath(envMap) {
+    const projectRoot = getProjectRoot();
+    const raw = String(envMap.MT5_STATE_FILE || 'mt5_trading_state.db').trim();
+    if (!raw) {
+        return path.join(projectRoot, 'mt5_trading_state.db');
+    }
+    if (path.isAbsolute(raw)) {
+        return raw;
+    }
+    return path.join(projectRoot, raw);
+}
 
 export default async function handler(req, res) {
     if (req.method !== 'GET') {
@@ -21,7 +41,12 @@ export default async function handler(req, res) {
         }
 
         const matchedUser = loadUsers().find((user) => user.username.toLowerCase() === session.username.toLowerCase());
-        const assignedAccount = String(matchedUser?.mt5Account || '').trim();
+        let assignedAccount = String(matchedUser?.mt5Account || '').trim();
+        const defaultAdminUsername = String(process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
+        if (!assignedAccount && session.role === 'admin' && session.username.toLowerCase() === defaultAdminUsername) {
+            const envMap = parseEnvFile(getDeploymentEnvPath());
+            assignedAccount = resolveMainMt5Account(envMap, resolveStateDbPath(envMap));
+        }
         const snapshot = buildRuntimeSnapshot({ mt5Account: assignedAccount });
         res.status(200).json(snapshot);
     } catch (error) {

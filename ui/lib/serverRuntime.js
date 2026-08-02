@@ -571,6 +571,50 @@ function parseJsonObject(rawValue) {
     }
 }
 
+function firstCsvValue(rawValue) {
+    return String(rawValue || '')
+        .split(',')
+        .map((item) => item.trim())
+        .find(Boolean) || '';
+}
+
+export function resolveMainMt5Account(envMap, stateDbPath = '') {
+    const dbState = readRuntimeState(stateDbPath, 'mt5_account_profiles');
+    const dbDefault = String(dbState?.defaultAccount || '').trim();
+    if (dbDefault) {
+        return dbDefault;
+    }
+
+    const dbSelected = String(dbState?.selectedAccount || '').trim();
+    if (dbSelected) {
+        return dbSelected;
+    }
+
+    const envDefault = String(envMap?.MT5_DEFAULT_ACCOUNT || '').trim();
+    if (envDefault) {
+        return envDefault;
+    }
+
+    const envPrimary = String(envMap?.MT5_ACCOUNT || '').trim();
+    if (envPrimary) {
+        return envPrimary;
+    }
+
+    const firstAccount = firstCsvValue(envMap?.MT5_ACCOUNTS);
+    if (firstAccount) {
+        return firstAccount;
+    }
+
+    const profiles = parseJsonObject(envMap?.MT5_ACCOUNT_PROFILES);
+    const profileKeys = Object.keys(profiles);
+    const namedMain = profileKeys.find((name) => name.toLowerCase() === 'main');
+    if (namedMain) {
+        return namedMain;
+    }
+
+    return profileKeys[0] || '';
+}
+
 export function resolveMt5Credentials(envMap, stateDbPath, preferredAccount) {
     const preferred = String(preferredAccount || '').trim();
     const dbState = readRuntimeState(stateDbPath, 'mt5_account_profiles');

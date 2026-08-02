@@ -10,6 +10,7 @@ import {
     getDeploymentEnvPath,
     getProjectRoot,
     parseEnvFile,
+    resolveMainMt5Account,
     resolveMt5Credentials,
     resolvePythonExecutable,
 } from '../../lib/serverRuntime.js';
@@ -430,7 +431,7 @@ export default async function handler(req, res) {
         }
 
         const matchedUser = loadUsers().find((user) => user.username.toLowerCase() === session.username.toLowerCase());
-        const assignedAccount = String(matchedUser?.mt5Account || '').trim();
+        let assignedAccount = String(matchedUser?.mt5Account || '').trim();
 
         const symbolFilter = getQueryString(req.query, 'symbol', '').trim();
         const sideFilter = normalizeSideFilter(getQueryString(req.query, 'side', 'ALL'));
@@ -450,6 +451,10 @@ export default async function handler(req, res) {
         const projectRoot = getProjectRoot();
         const envMap = parseEnvFile(getDeploymentEnvPath());
         const stateDbPath = resolveStateDbPath(envMap, projectRoot);
+        const defaultAdminUsername = String(process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
+        if (!assignedAccount && session.role === 'admin' && session.username.toLowerCase() === defaultAdminUsername) {
+            assignedAccount = resolveMainMt5Account(envMap, stateDbPath);
+        }
         const hasAssignedAccount = Boolean(assignedAccount);
         const mt5Credentials = hasAssignedAccount
             ? resolveMt5Credentials(envMap, stateDbPath, assignedAccount)
