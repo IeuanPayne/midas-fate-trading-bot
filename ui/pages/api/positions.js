@@ -3,11 +3,14 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 
 import Database from 'better-sqlite3';
+import { readSessionCookie, verifySessionToken } from '../../lib/auth.js';
+import { loadUsers } from '../../lib/userStore.js';
 
 import {
     getDeploymentEnvPath,
     getProjectRoot,
     parseEnvFile,
+    resolveMt5Credentials,
     resolvePythonExecutable,
 } from '../../lib/serverRuntime.js';
 
@@ -219,7 +222,7 @@ function readActivePositions(stateDbPath) {
     }
 }
 
-function readClosedPositionsViaMt5({ envPath, envMap, projectRoot, lookbackDays, maxItems }) {
+function readClosedPositionsViaMt5({ envMap, projectRoot, lookbackDays, maxItems, credentials }) {
     const pythonBin = resolvePythonExecutable(projectRoot, envMap);
     const script = `
 import json
@@ -233,19 +236,12 @@ except Exception:
     print(json.dumps({'ok': False, 'error': 'mt5_import_failed', 'closed': []}))
     raise SystemExit(0)
 
-from dotenv import load_dotenv
-
-env_path = sys.argv[1]
-lookback_days = int(sys.argv[2])
-max_items = int(sys.argv[3])
-
-if env_path and os.path.exists(env_path):
-    load_dotenv(env_path, override=True)
-
-login_raw = str(os.getenv('MT5_LOGIN', '')).strip()
-password = str(os.getenv('MT5_PASSWORD', ''))
-server = str(os.getenv('MT5_SERVER', '')).strip()
-terminal_path = str(os.getenv('MT5_TERMINAL_PATH', '')).strip()
+login_raw = str(sys.argv[1]).strip()
+password = str(sys.argv[2])
+server = str(sys.argv[3]).strip()
+terminal_path = str(sys.argv[4]).strip()
+lookback_days = int(sys.argv[5])
+max_items = int(sys.argv[6])
 
 if not login_raw or not password or not server:
     print(json.dumps({'ok': False, 'error': 'mt5_missing_credentials', 'closed': []}))
@@ -332,14 +328,27 @@ finally:
     mt5.shutdown()
 `;
 
-    const output = execFileSync(pythonBin, ['-c', script, envPath, String(lookbackDays), String(maxItems)], {
-        encoding: 'utf8',
-        cwd: projectRoot,
-        env: {
-            ...process.env,
-            PYTHONPATH: projectRoot,
+    const output = execFileSync(
+        pythonBin,
+        [
+            '-c',
+            script,
+            String(credentials?.login || ''),
+            String(credentials?.password || ''),
+            String(credentials?.server || ''),
+            String(credentials?.terminalPath || ''),
+            String(lookbackDays),
+            String(maxItems),
+        ],
+        {
+            encoding: 'utf8',
+            cwd: projectRoot,
+            env: {
+                ...process.env,
+                PYTHONPATH: projectRoot,
+            },
         },
-    }).trim();
+    ).trim();
 
     if (!output) {
         return { closedPositions: [], closedSource: 'mt5', closedError: 'empty_response' };
@@ -372,13 +381,27 @@ finally:
     };
 }
 
-export default function handler(req, res) {
+export default async function handler(req, res) {
     if (req.method !== 'GET') {
         res.status(405).json({ message: 'Method not allowed' });
         return;
     }
 
     try {
+        const token = readSessionCookie({
+            cookies: {
+                get: (name) => ({ value: req.cookies?.[name] || '' }),
+            },
+        });
+        const session = await verifySessionToken(token);
+        if (!session) {
+            res.status(401).json({ message: 'Not authenticated.' });
+            return;
+        }
+
+        const matchedUser = loadUsers().find((user) => user.username.toLowerCase() === session.username.toLowerCase());
+        const assignedAccount = String(matchedUser?.mt5Account || '').trim();
+
         const symbolFilter = getQueryString(req.query, 'symbol', '').trim();
         const sideFilter = normalizeSideFilter(getQueryString(req.query, 'side', 'ALL'));
         const fromDate = getQueryString(req.query, 'from', '').trim();
@@ -395,9 +418,9 @@ export default function handler(req, res) {
         const toTimestamp = parseTimestamp(toDate, true);
 
         const projectRoot = getProjectRoot();
-        const envPath = getDeploymentEnvPath();
-        const envMap = parseEnvFile(envPath);
+        const envMap = parseEnvFile(getDeploymentEnvPath());
         const stateDbPath = resolveStateDbPath(envMap, projectRoot);
+        const mt5Credentials = resolveMt5Credentials(envMap, stateDbPath, assignedAccount);
 
         const rawActivePositions = readActivePositions(stateDbPath);
         const filteredActive = filterBySymbolAndSide(rawActivePositions, symbolFilter, sideFilter);
@@ -409,11 +432,11 @@ export default function handler(req, res) {
         let closedError = null;
         try {
             const closed = readClosedPositionsViaMt5({
-                envPath,
                 envMap,
                 projectRoot,
                 lookbackDays,
                 maxItems: fetchWindow,
+                credentials: mt5Credentials,
             });
             closedPositions = closed.closedPositions;
             closedSource = closed.closedSource;
@@ -441,6 +464,7 @@ export default function handler(req, res) {
             closedSource,
             closedError,
             stateDbPath,
+            activeMt5Account: mt5Credentials.account || assignedAccount,
             pagination: {
                 page: safePage,
                 pageSize,

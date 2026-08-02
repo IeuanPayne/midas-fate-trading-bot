@@ -571,7 +571,7 @@ function parseJsonObject(rawValue) {
     }
 }
 
-function resolveMt5Credentials(envMap, stateDbPath, preferredAccount) {
+export function resolveMt5Credentials(envMap, stateDbPath, preferredAccount) {
     const preferred = String(preferredAccount || '').trim();
     const dbState = readRuntimeState(stateDbPath, 'mt5_account_profiles');
     const dbProfiles = dbState && typeof dbState.profiles === 'object' && dbState.profiles ? dbState.profiles : {};

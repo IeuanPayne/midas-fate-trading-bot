@@ -24,6 +24,8 @@ export default function PositionsPage() {
     const [loading, setLoading] = useState(true);
     const [statusMessage, setStatusMessage] = useState('');
     const [isAdmin, setIsAdmin] = useState(false);
+    const [linkedMt5Account, setLinkedMt5Account] = useState('');
+    const [activeMt5Account, setActiveMt5Account] = useState('');
     const [symbolFilter, setSymbolFilter] = useState('');
     const [sideFilter, setSideFilter] = useState('ALL');
     const [fromDate, setFromDate] = useState('');
@@ -46,6 +48,7 @@ export default function PositionsPage() {
         }
         const data = await res.json();
         setIsAdmin(data?.user?.role === 'admin');
+        setLinkedMt5Account(String(data?.user?.mt5Account || ''));
     };
 
     const loadPositions = async () => {
@@ -80,6 +83,7 @@ export default function PositionsPage() {
             setClosedPositions(Array.isArray(data.closedPositions) ? data.closedPositions : []);
             setClosedSource(String(data.closedSource || 'none'));
             setClosedError(data.closedError ? String(data.closedError) : null);
+            setActiveMt5Account(String(data.activeMt5Account || ''));
             setClosedPage(Math.max(1, Number(data?.pagination?.page || 1)));
             setClosedTotalPages(Math.max(1, Number(data?.pagination?.totalPages || 1)));
             setClosedTotalItems(Math.max(0, Number(data?.pagination?.totalItems || 0)));
@@ -130,6 +134,12 @@ export default function PositionsPage() {
                         </div>
                         <h1>Positions</h1>
                         <p>Track active trades from local state and closed trades from MT5 history.</p>
+                        {linkedMt5Account ? <p className="muted">Linked MT5 account: {linkedMt5Account}</p> : null}
+                        {activeMt5Account ? (
+                            <p className={linkedMt5Account && linkedMt5Account !== activeMt5Account ? 'bad' : 'muted'}>
+                                Live MT5 account used for history: {activeMt5Account}
+                            </p>
+                        ) : null}
                     </div>
                     <div className="status-actions">
                         <button className="btn-gold" onClick={loadPositions}>Refresh</button>
