@@ -173,7 +173,9 @@ function toNumber(value, fallback = 0) {
 
 function normalizeActivePosition(key, payload) {
     const data = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
-    const symbol = String(data.symbol || String(key || '').split(':', 1)[0] || '').toUpperCase();
+    const rawKey = String(key || '');
+    const unscopedKey = rawKey.includes('|') ? rawKey.split('|', 2)[1] : rawKey;
+    const symbol = String(data.symbol || unscopedKey.split(':', 1)[0] || '').toUpperCase();
 
     return {
         key: String(key || symbol || ''),
@@ -190,7 +192,15 @@ function normalizeActivePosition(key, payload) {
     };
 }
 
-function readActivePositions(stateDbPath) {
+function readAccountScopeFromPositionKey(positionKey) {
+    const text = String(positionKey || '').trim();
+    if (!text || !text.includes('|')) {
+        return '';
+    }
+    return text.split('|', 1)[0].trim();
+}
+
+function readActivePositions(stateDbPath, preferredAccount = '', requirePreferredAccount = false) {
     if (!stateDbPath || !path.isAbsolute(stateDbPath) || !Database) {
         return [];
     }
@@ -207,14 +217,34 @@ function readActivePositions(stateDbPath) {
             return [];
         }
 
+        const normalizedPreferredAccount = String(preferredAccount || '').trim();
         const rows = db.prepare('SELECT symbol, payload FROM positions').all();
         return rows
             .map((row) => {
                 try {
-                    return normalizeActivePosition(row.symbol, JSON.parse(String(row.payload || '{}')));
+                    const normalized = normalizeActivePosition(row.symbol, JSON.parse(String(row.payload || '{}')));
+                    const payloadAccountKey = String(normalized?.raw?.account_key || '').trim();
+                    const scopedAccountKey = readAccountScopeFromPositionKey(row.symbol);
+                    const accountKey = payloadAccountKey || scopedAccountKey;
+                    return {
+                        ...normalized,
+                        accountKey,
+                    };
                 } catch {
-                    return normalizeActivePosition(row.symbol, {});
+                    const normalized = normalizeActivePosition(row.symbol, {});
+                    const scopedAccountKey = readAccountScopeFromPositionKey(row.symbol);
+                    return {
+                        ...normalized,
+                        accountKey: scopedAccountKey,
+                    };
                 }
+            })
+            .filter((position) => {
+                if (!normalizedPreferredAccount) {
+                    return !requirePreferredAccount;
+                }
+
+                return String(position.accountKey || '').trim() === normalizedPreferredAccount;
             })
             .sort((left, right) => left.symbol.localeCompare(right.symbol));
     } finally {
@@ -420,31 +450,44 @@ export default async function handler(req, res) {
         const projectRoot = getProjectRoot();
         const envMap = parseEnvFile(getDeploymentEnvPath());
         const stateDbPath = resolveStateDbPath(envMap, projectRoot);
-        const mt5Credentials = resolveMt5Credentials(envMap, stateDbPath, assignedAccount);
+        const hasAssignedAccount = Boolean(assignedAccount);
+        const mt5Credentials = hasAssignedAccount
+            ? resolveMt5Credentials(envMap, stateDbPath, assignedAccount)
+            : { account: '', login: '', password: '', server: '', terminalPath: '' };
+        const accountResolutionMismatch = hasAssignedAccount
+            && String(mt5Credentials.account || '').trim() !== assignedAccount;
 
-        const rawActivePositions = readActivePositions(stateDbPath);
+        const rawActivePositions = readActivePositions(stateDbPath, assignedAccount, true);
         const filteredActive = filterBySymbolAndSide(rawActivePositions, symbolFilter, sideFilter);
         const activePositions = sortActivePositions(filteredActive, activeSortBy, activeSortDirection);
 
         const fetchWindow = Math.min(5000, Math.max(500, page * pageSize * 3));
         let closedPositions = [];
-        let closedSource = 'mt5';
+        let closedSource = 'none';
         let closedError = null;
-        try {
-            const closed = readClosedPositionsViaMt5({
-                envMap,
-                projectRoot,
-                lookbackDays,
-                maxItems: fetchWindow,
-                credentials: mt5Credentials,
-            });
-            closedPositions = closed.closedPositions;
-            closedSource = closed.closedSource;
-            closedError = closed.closedError;
-        } catch {
-            closedPositions = [];
+
+        if (!hasAssignedAccount) {
+            closedError = 'mt5_account_unassigned';
+        } else if (accountResolutionMismatch) {
+            closedError = 'mt5_account_profile_unresolved';
+        } else {
             closedSource = 'mt5';
-            closedError = 'history_unavailable';
+            try {
+                const closed = readClosedPositionsViaMt5({
+                    envMap,
+                    projectRoot,
+                    lookbackDays,
+                    maxItems: fetchWindow,
+                    credentials: mt5Credentials,
+                });
+                closedPositions = closed.closedPositions;
+                closedSource = closed.closedSource;
+                closedError = closed.closedError;
+            } catch {
+                closedPositions = [];
+                closedSource = 'mt5';
+                closedError = 'history_unavailable';
+            }
         }
 
         const symbolAndSideFiltered = filterBySymbolAndSide(closedPositions, symbolFilter, sideFilter);
@@ -464,7 +507,7 @@ export default async function handler(req, res) {
             closedSource,
             closedError,
             stateDbPath,
-            activeMt5Account: mt5Credentials.account || assignedAccount,
+            activeMt5Account: assignedAccount,
             pagination: {
                 page: safePage,
                 pageSize,
