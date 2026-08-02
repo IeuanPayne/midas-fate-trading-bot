@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
+import crypto from 'crypto';
 
 export function getProjectRoot() {
     let current = process.cwd();
@@ -502,6 +503,109 @@ function asBool(value) {
     return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
 }
 
+function decodeBase64Url(text) {
+    const normalized = String(text || '').replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    return Buffer.from(padded, 'base64');
+}
+
+function resolveConfigEncryptionKey() {
+    const secret = String(process.env.CONFIG_DB_ENCRYPTION_KEY || '').trim();
+    if (!secret) {
+        return null;
+    }
+
+    try {
+        const decoded = decodeBase64Url(secret);
+        if (decoded.length === 32) {
+            return decoded;
+        }
+    } catch {
+        // Fall through to hash-based key derivation.
+    }
+
+    return crypto.createHash('sha256').update(secret, 'utf8').digest();
+}
+
+function decryptConfigValue(value) {
+    const text = String(value || '');
+    if (!text.startsWith('enc:v1:')) {
+        return text;
+    }
+
+    const key = resolveConfigEncryptionKey();
+    if (!key) {
+        return '';
+    }
+
+    try {
+        const payload = decodeBase64Url(text.slice('enc:v1:'.length));
+        if (payload.length < 29) {
+            return '';
+        }
+        const nonce = payload.subarray(0, 12);
+        const tag = payload.subarray(12, 28);
+        const ciphertext = payload.subarray(28);
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, nonce);
+        decipher.setAuthTag(tag);
+        const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+        return plaintext.toString('utf8');
+    } catch {
+        return '';
+    }
+}
+
+function parseJsonObject(rawValue) {
+    if (!rawValue) {
+        return {};
+    }
+
+    try {
+        const parsed = JSON.parse(String(rawValue));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return {};
+        }
+        return parsed;
+    } catch {
+        return {};
+    }
+}
+
+function resolveMt5Credentials(envMap, stateDbPath, preferredAccount) {
+    const preferred = String(preferredAccount || '').trim();
+    const dbState = readRuntimeState(stateDbPath, 'mt5_account_profiles');
+    const dbProfiles = dbState && typeof dbState.profiles === 'object' && dbState.profiles ? dbState.profiles : {};
+    const envProfiles = parseJsonObject(envMap.MT5_ACCOUNT_PROFILES);
+
+    const selectedAccount = preferred
+        || String(dbState?.selectedAccount || '').trim()
+        || String(envMap.MT5_ACCOUNT || '').trim()
+        || String(dbState?.defaultAccount || '').trim()
+        || String(envMap.MT5_DEFAULT_ACCOUNT || '').trim();
+
+    const dbProfile = selectedAccount ? dbProfiles[selectedAccount] : null;
+    const envProfile = selectedAccount ? envProfiles[selectedAccount] : null;
+    const profile = dbProfile && typeof dbProfile === 'object'
+        ? dbProfile
+        : (envProfile && typeof envProfile === 'object' ? envProfile : null);
+
+    const login = profile ? String(profile.login || '').trim() : String(envMap.MT5_LOGIN || process.env.MT5_LOGIN || '').trim();
+    const server = profile ? String(profile.server || '').trim() : String(envMap.MT5_SERVER || process.env.MT5_SERVER || '').trim();
+    const encryptedOrRawPassword = profile ? String(profile.password || '') : String(envMap.MT5_PASSWORD || process.env.MT5_PASSWORD || '');
+    const password = decryptConfigValue(encryptedOrRawPassword);
+    const terminalPath = profile
+        ? String(profile.terminal_path || envMap.MT5_TERMINAL_PATH || process.env.MT5_TERMINAL_PATH || '')
+        : String(envMap.MT5_TERMINAL_PATH || process.env.MT5_TERMINAL_PATH || '');
+
+    return {
+        account: selectedAccount,
+        login,
+        password,
+        server,
+        terminalPath,
+    };
+}
+
 export function resolvePythonExecutable(projectRoot, envMap) {
     const windowsUserPythonExe = process.platform === 'win32'
         ? path.join('C:\\Users\\Administrator\\AppData\\Local\\Programs\\Python\\Python314', 'python.exe')
@@ -537,11 +641,12 @@ export function resolvePythonExecutable(projectRoot, envMap) {
     return 'python';
 }
 
-function readLiveMt5AccountStats(envMap, projectRoot) {
+function readLiveMt5AccountStats(envMap, projectRoot, options = {}) {
     const mt5Enabled = asBool(envMap.MT5_ENABLED || process.env.MT5_ENABLED || 'false');
-    const login = envMap.MT5_LOGIN || process.env.MT5_LOGIN;
-    const password = envMap.MT5_PASSWORD || process.env.MT5_PASSWORD;
-    const server = envMap.MT5_SERVER || process.env.MT5_SERVER;
+    const credentials = resolveMt5Credentials(envMap, options.stateDbPath, options.mt5Account);
+    const login = credentials.login;
+    const password = credentials.password;
+    const server = credentials.server;
 
     if (!mt5Enabled || !login || !password || !server) {
         return null;
@@ -648,7 +753,7 @@ finally:
                 MT5_LOGIN: String(login),
                 MT5_PASSWORD: String(password),
                 MT5_SERVER: String(server),
-                MT5_TERMINAL_PATH: String(envMap.MT5_TERMINAL_PATH || process.env.MT5_TERMINAL_PATH || ''),
+                MT5_TERMINAL_PATH: String(credentials.terminalPath || ''),
             },
         }).trim();
 
@@ -662,6 +767,7 @@ finally:
         }
 
         return {
+            account: credentials.account,
             accountBalanceUsd: toNumber(parsed.accountBalanceUsd, 0),
             openPositions: toNumber(parsed.openPositions, 0),
             totalVolume: toNumber(parsed.totalVolume, 0),
@@ -675,7 +781,7 @@ finally:
     }
 }
 
-export function buildRuntimeSnapshot() {
+export function buildRuntimeSnapshot(options = {}) {
     const projectRoot = getProjectRoot();
     const envPath = getDeploymentEnvPath();
     const envMap = parseEnvFile(envPath);
@@ -686,7 +792,10 @@ export function buildRuntimeSnapshot() {
     const stateDbPath = resolveStateDbPath(envMap, projectRoot);
     const stateStats = readStateStats(stateDbPath);
     const runtimeConfig = readRuntimeConfigSnapshot(stateDbPath);
-    const liveMt5 = readLiveMt5AccountStats(envMap, projectRoot);
+    const liveMt5 = readLiveMt5AccountStats(envMap, projectRoot, {
+        stateDbPath,
+        mt5Account: options.mt5Account,
+    });
 
     const accountBalanceUsd = liveMt5
         ? toNumber(liveMt5.accountBalanceUsd, toNumber(metrics.accountBalanceUsd, toNumber(envMap.DASHBOARD_BALANCE_USD, 0)))
@@ -704,6 +813,7 @@ export function buildRuntimeSnapshot() {
     return {
         ...processState,
         stateDbPath,
+        activeMt5Account: liveMt5?.account || String(options.mt5Account || ''),
         accountBalanceUsd,
         runtimeConfig,
         totalPnlUsd: runtimeTotalPnlUsd,

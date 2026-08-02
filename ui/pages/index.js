@@ -154,6 +154,8 @@ export default function Home() {
     const isAdmin = viewer.role === 'admin';
     const welcomeName = capitalizeFirstLetter(viewer.username || (isAdmin ? 'Admin' : 'Trader'));
     const linkedMt5Account = String(viewer.mt5Account || '').trim();
+    const activeMt5Account = String(runtime.activeMt5Account || '').trim();
+    const hasAccountMismatch = linkedMt5Account && activeMt5Account && linkedMt5Account !== activeMt5Account;
 
     const navItems = useMemo(() => {
         return NAV_ITEMS.filter((item) => item.id !== 'users' || isAdmin);
@@ -256,6 +258,11 @@ export default function Home() {
                         <h2>Welcome back, {welcomeName}</h2>
                         <p>Monitor and manage your Midas Fate trading stack.</p>
                         {linkedMt5Account ? <p className="muted">Linked MT5 account: {linkedMt5Account}</p> : null}
+                        {activeMt5Account ? (
+                            <p className={hasAccountMismatch ? 'bad' : 'muted'}>
+                                Live MT5 account used for stats: {activeMt5Account}
+                            </p>
+                        ) : null}
                     </div>
                     <div className="topbar-actions">
                         <span className="muted">Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : '--:--:--'}</span>
