@@ -329,7 +329,7 @@ function readJsonFile(filePath) {
     }
 }
 
-function readStateStats(dbPath) {
+function readStateStats(dbPath, preferredAccount = '', requirePreferredAccount = false) {
     if (!dbPath || !fs.existsSync(dbPath)) {
         return { openPositions: 0, totalVolume: 0 };
     }
@@ -341,18 +341,42 @@ import sqlite3
 import sys
 
 db_path = sys.argv[1]
+preferred_account = str(sys.argv[2] or '').strip()
+require_preferred_account = str(sys.argv[3] or '0').strip() == '1'
 conn = sqlite3.connect(db_path)
 cur = conn.cursor()
-rows = cur.execute('SELECT payload FROM positions').fetchall()
-open_positions = len(rows)
+rows = cur.execute('SELECT symbol, payload FROM positions').fetchall()
+open_positions = 0
 total_volume = 0.0
 for row in rows:
-    payload = json.loads(row[0])
-    total_volume += abs(float(payload.get('volume', 0) or 0))
+    symbol = str(row[0] or '')
+    try:
+        payload = json.loads(row[1])
+    except Exception:
+        payload = {}
+
+    scoped_account_key = ''
+    if '|' in symbol:
+        scoped_account_key = symbol.split('|', 1)[0].strip()
+    payload_account_key = str(payload.get('account_key', '') or '').strip()
+    account_key = payload_account_key or scoped_account_key
+
+    if preferred_account:
+        if account_key != preferred_account:
+            continue
+    elif require_preferred_account:
+        continue
+
+    open_positions += 1
+    total_volume += abs(float(payload.get('qty', payload.get('volume', 0)) or 0))
 conn.close()
 print(json.dumps({'openPositions': open_positions, 'totalVolume': total_volume}))
 `;
-        const output = execFileSync('python', ['-c', script, dbPath], { encoding: 'utf8' }).trim();
+        const output = execFileSync(
+            'python',
+            ['-c', script, dbPath, String(preferredAccount || ''), requirePreferredAccount ? '1' : '0'],
+            { encoding: 'utf8' },
+        ).trim();
         const parsed = JSON.parse(output);
         return {
             openPositions: Number(parsed.openPositions || 0),
@@ -834,7 +858,7 @@ export function buildRuntimeSnapshot(options = {}) {
     const metricsPath = path.join(projectRoot, 'deployment', 'env', 'dashboard-metrics.json');
     const metrics = readJsonFile(metricsPath);
     const stateDbPath = resolveStateDbPath(envMap, projectRoot);
-    const stateStats = readStateStats(stateDbPath);
+    const stateStats = readStateStats(stateDbPath, options.mt5Account, true);
     const runtimeConfig = readRuntimeConfigSnapshot(stateDbPath);
     const liveMt5 = readLiveMt5AccountStats(envMap, projectRoot, {
         stateDbPath,
