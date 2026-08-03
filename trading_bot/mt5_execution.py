@@ -647,13 +647,15 @@ def _maybe_apply_trailing_stop(
     if tracked:
         state_store.set_position(position_key, tracked)
     logger.info(
-        "MT5 trailing stop updated: side={} entry={} mark={} old_sl={} new_sl={} tp={} response={}",
+        "MT5 trailing stop updated: side={} entry={} mark={} old_sl={} new_sl={} tp={} preserved_tp={} broker_tp={} response={}",
         side,
         entry_price,
         mark_price,
         current_sl,
         normalized_sl,
         normalized_tp,
+        True,
+        broker_tp,
         response,
     )
 
@@ -731,12 +733,15 @@ def _maybe_apply_break_even_stop(
     if tracked:
         state_store.set_position(position_key, tracked)
     logger.info(
-        "MT5 break-even stop updated: side={} entry={} mark={} old_sl={} new_sl={} trigger_pips={} offset_pips={} effective_offset_pips={} response={}",
+        "MT5 break-even stop updated: side={} entry={} mark={} old_sl={} new_sl={} tp={} preserved_tp={} broker_tp={} trigger_pips={} offset_pips={} effective_offset_pips={} response={}",
         side,
         entry_price,
         mark_price,
         current_sl,
         normalized_sl,
+        normalized_tp,
+        True,
+        broker_tp,
         break_even_trigger_pips,
         break_even_offset_pips,
         effective_offset_pips,
