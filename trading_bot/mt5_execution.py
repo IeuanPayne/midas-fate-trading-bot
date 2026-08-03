@@ -521,6 +521,14 @@ def _compute_atr_distance(df, period: int) -> float | None:
     return atr_value
 
 
+def _preserved_tp_from_tracked(tracked: dict | None, fallback_tp: float) -> float:
+    """Prefer the originally tracked TP so SL management does not drift TP."""
+    tracked_tp = _safe_float((tracked or {}).get("tp", 0.0), default=0.0)
+    if tracked_tp > 0:
+        return tracked_tp
+    return fallback_tp
+
+
 def _maybe_apply_trailing_stop(
     connector: MT5Connector,
     state_store: TradingStateStore,
@@ -545,7 +553,8 @@ def _maybe_apply_trailing_stop(
     entry_price = _safe_float(tracked.get("entry_price", getattr(position, "price_open", 0.0)))
     initial_sl = _safe_float(tracked.get("sl", getattr(position, "sl", 0.0)))
     current_sl = _safe_float(getattr(position, "sl", 0.0), default=initial_sl)
-    current_tp = _safe_float(getattr(position, "tp", tracked.get("tp", 0.0)))
+    broker_tp = _safe_float(getattr(position, "tp", 0.0))
+    current_tp = _preserved_tp_from_tracked(tracked, broker_tp)
     initial_r = abs(entry_price - initial_sl)
 
     if side not in ("BUY", "SELL") or entry_price <= 0 or initial_r <= 0:
@@ -673,7 +682,8 @@ def _maybe_apply_break_even_stop(
     side = str(getattr(position, "side", tracked.get("side", ""))).upper()
     entry_price = _safe_float(tracked.get("entry_price", getattr(position, "price_open", 0.0)))
     current_sl = _safe_float(getattr(position, "sl", 0.0), default=_safe_float(tracked.get("sl", 0.0)))
-    current_tp = _safe_float(getattr(position, "tp", tracked.get("tp", 0.0)))
+    broker_tp = _safe_float(getattr(position, "tp", 0.0))
+    current_tp = _preserved_tp_from_tracked(tracked, broker_tp)
 
     if side not in ("BUY", "SELL") or entry_price <= 0 or current_sl <= 0:
         return
