@@ -41,6 +41,7 @@ class WebhookTradeSettings:
     stop_pips: float
     magic: int
     lot_per_500_balance: float = 0.0
+    fixed_lot: float = 0.0
     base_magic: int = 20260629
     auto_magic: bool = True
     staged_exit_enabled: bool = False
@@ -100,6 +101,7 @@ def _resolve_symbol_settings(settings: WebhookTradeSettings, symbol: str) -> dic
         "tp_pips": settings.tp_pips,
         "stop_pips": settings.stop_pips,
         "lot_per_500_balance": settings.lot_per_500_balance,
+        "fixed_lot": settings.fixed_lot,
         "staged_exit_enabled": settings.staged_exit_enabled,
         "staged_be_trigger_pips": settings.staged_be_trigger_pips,
         "staged_be_offset_pips": settings.staged_be_offset_pips,
@@ -135,6 +137,7 @@ def _resolve_symbol_settings(settings: WebhookTradeSettings, symbol: str) -> dic
     base["tp_pips"] = _as_override_float(symbol_override.get("tp_pips"), base["tp_pips"])
     base["stop_pips"] = _as_override_float(symbol_override.get("stop_pips"), base["stop_pips"])
     base["lot_per_500_balance"] = _as_override_float(symbol_override.get("lot_per_500_balance"), base["lot_per_500_balance"])
+    base["fixed_lot"] = _as_override_float(symbol_override.get("fixed_lot"), base["fixed_lot"])
     base["staged_exit_enabled"] = _as_override_bool(symbol_override.get("staged_exit_enabled"), base["staged_exit_enabled"])
     base["staged_be_trigger_pips"] = _as_override_float(symbol_override.get("staged_be_trigger_pips"), base["staged_be_trigger_pips"])
     base["staged_be_offset_pips"] = _as_override_float(symbol_override.get("staged_be_offset_pips"), base["staged_be_offset_pips"])
@@ -349,11 +352,15 @@ def process_tradingview_signal(
     tp_pips = float(effective["tp_pips"])
     stop_pips = float(effective["stop_pips"])
     lot_per_500_balance = float(effective["lot_per_500_balance"])
+    fixed_lot = float(effective["fixed_lot"])
 
     sl_distance = sl_pips * pip_size if sl_pips > 0 else stop_pips
     tp_distance = tp_pips * pip_size if tp_pips > 0 else sl_distance
 
-    if lot_per_500_balance > 0:
+    if fixed_lot > 0:
+        normalizer = getattr(connector, "normalize_volume", None)
+        volume = float(normalizer(broker_symbol, fixed_lot)) if callable(normalizer) else fixed_lot
+    elif lot_per_500_balance > 0:
         raw_volume = lot_per_500_balance * (balance / 500.0)
         normalizer = getattr(connector, "normalize_volume", None)
         volume = float(normalizer(symbol, raw_volume)) if callable(normalizer) else raw_volume
@@ -442,7 +449,7 @@ def process_tradingview_signal(
     state_store.mark_signal_processed(scoped_signal_symbol, signal_key, {"action": side.lower(), "qty": volume})
 
     logger.info(
-        "TradingView signal executed: symbol={} broker_symbol={} timeframe={} side={} volume={} entry={} sl={} tp={} strategy_id={} signal_id={} magic={} pip_size={} sl_pips={} tp_pips={} risk_pct={}",
+        "TradingView signal executed: symbol={} broker_symbol={} timeframe={} side={} volume={} entry={} sl={} tp={} strategy_id={} signal_id={} magic={} pip_size={} sl_pips={} tp_pips={} risk_pct={} fixed_lot={}",
         symbol,
         broker_symbol,
         timeframe,
@@ -458,6 +465,7 @@ def process_tradingview_signal(
         sl_pips,
         tp_pips,
         float(effective["risk_pct"]),
+        fixed_lot,
     )
 
     return {

@@ -339,6 +339,55 @@ def test_process_tradingview_signal_uses_lot_per_500_balance_when_configured(tmp
     assert connector.orders[0]["volume"] == 0.2
 
 
+def test_process_tradingview_signal_uses_fixed_lot_when_configured(tmp_path):
+    connector = _FakeConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.fixed_lot = 0.02
+    signal = {
+        "signal_id": "fixed-lot-001",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "15m",
+        "side": "BUY",
+        "timestamp": "2026-07-16T10:45:00Z",
+    }
+
+    result = process_tradingview_signal(connector, signal, settings)
+
+    assert result["status"] == "filled"
+    assert len(connector.orders) == 1
+    assert connector.orders[0]["volume"] == 0.02
+    assert connector.last_risk_call is None
+
+
+def test_process_tradingview_signal_symbol_fixed_lot_override_takes_precedence(tmp_path):
+    connector = _FakeConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.symbol_overrides = {
+        "XAUUSD": {
+            "fixed_lot": 0.02,
+            "lot_per_500_balance": 0.01,
+            "risk_pct": 3.0,
+        }
+    }
+
+    signal = {
+        "signal_id": "fixed-lot-override-001",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "15m",
+        "side": "SELL",
+        "timestamp": "2026-07-16T10:45:00Z",
+    }
+
+    result = process_tradingview_signal(connector, signal, settings)
+
+    assert result["status"] == "filled"
+    assert len(connector.orders) == 1
+    assert connector.orders[0]["volume"] == 0.02
+    assert connector.last_risk_call is None
+
+
 def test_process_tradingview_signal_uses_timeframe_position_policy_key(tmp_path):
     connector = _FakeConnector()
     settings = _settings(str(tmp_path / "tv_state.db"))

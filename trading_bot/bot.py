@@ -29,6 +29,7 @@ from .config import (
     MT5_DEFAULT_ACCOUNT,
     MT5_DYNAMIC_SLTP,
     MT5_ENTRY_ON_TOUCH,
+    MT5_FIXED_LOT,
     MT5_LOGIN,
     MT5_LOT_PER_500_BALANCE,
     MT5_PASSWORD,
@@ -169,7 +170,7 @@ def _log_tv_webhook_startup_config(
         allowed_source_ips,
     )
     logger.info(
-        "TVWebhook trading config: interval_default={} limit={} max_spread_pips={} pip_size={} use_risk_pct={} risk_pct={} sl_pips={} tp_pips={} lot_per_500_balance={} staged_exit={} break_even={} break_even_trigger_pips={} break_even_offset_pips={} trailing_stop={} allow_multiple_positions={} base_magic={} auto_magic={} effective_magic_default={}",
+        "TVWebhook trading config: interval_default={} limit={} max_spread_pips={} pip_size={} use_risk_pct={} risk_pct={} sl_pips={} tp_pips={} lot_per_500_balance={} fixed_lot={} staged_exit={} break_even={} break_even_trigger_pips={} break_even_offset_pips={} trailing_stop={} allow_multiple_positions={} base_magic={} auto_magic={} effective_magic_default={}",
         args.interval,
         args.limit,
         args.max_spread_pips,
@@ -179,6 +180,7 @@ def _log_tv_webhook_startup_config(
         args.sl_pips,
         args.tp_pips,
         args.lot_per_500_balance,
+        args.fixed_lot,
         args.tv_staged_exit,
         args.break_even,
         args.break_even_trigger_pips,
@@ -387,6 +389,7 @@ def main():
     parser.add_argument("--retest-expiry-bars", type=int, default=MT5_RETEST_EXPIRY_BARS)
     parser.add_argument("--entry-on-touch", action=argparse.BooleanOptionalAction, default=MT5_ENTRY_ON_TOUCH)
     parser.add_argument("--lot-per-500-balance", type=float, default=MT5_LOT_PER_500_BALANCE)
+    parser.add_argument("--fixed-lot", type=float, default=MT5_FIXED_LOT)
     parser.add_argument("--stop-pips", type=float, default=0.7)
     parser.add_argument("--disable-oco", action="store_true")
     parser.add_argument("--state-file", default=MT5_STATE_FILE)
@@ -505,6 +508,7 @@ def main():
                     magic=magic,
                     allow_multiple_positions=args.allow_multiple_positions,
                     lot_per_500_balance=args.lot_per_500_balance,
+                    fixed_lot=args.fixed_lot,
                     signal_debug=args.signal_debug,
                     signal_model=args.signal_model,
                     retest_expiry_bars=args.retest_expiry_bars,
@@ -564,6 +568,7 @@ def main():
             management_limit=args.limit,
             allow_multiple_positions=args.allow_multiple_positions,
             lot_per_500_balance=args.lot_per_500_balance,
+            fixed_lot=args.fixed_lot,
             position_policy=args.tv_position_policy,
             symbol_overrides=tv_symbol_overrides,
         )

@@ -115,6 +115,7 @@ MT5_AUTO_MAGIC = _as_bool(os.getenv("MT5_AUTO_MAGIC", "True"), default=True)
 MT5_BASE_MAGIC = _as_int(os.getenv("MT5_BASE_MAGIC"), default=20260629)
 MT5_ALLOW_MULTIPLE_POSITIONS = _as_bool(os.getenv("MT5_ALLOW_MULTIPLE_POSITIONS", "False"), default=False)
 MT5_LOT_PER_500_BALANCE = _as_float(os.getenv("MT5_LOT_PER_500_BALANCE"), default=0.0)
+MT5_FIXED_LOT = _as_float(os.getenv("MT5_FIXED_LOT"), default=0.0)
 MT5_SIGNAL_DEBUG = _as_bool(os.getenv("MT5_SIGNAL_DEBUG", "False"), default=False)
 MT5_SIGNAL_MODEL = os.getenv("MT5_SIGNAL_MODEL", "ema200_retest").strip().lower()
 MT5_RETEST_EXPIRY_BARS = _as_int(os.getenv("MT5_RETEST_EXPIRY_BARS"), default=0)
@@ -273,6 +274,8 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
         raise ValueError("MT5_BREAK_EVEN_TRIGGER_PIPS must be > 0")
     if MT5_SLIPPAGE < 0:
         raise ValueError("MT5_SLIPPAGE must be >= 0")
+    if MT5_FIXED_LOT < 0:
+        raise ValueError("MT5_FIXED_LOT must be >= 0")
     if MT5_SIGNAL_MODEL not in ("legacy", "ema200_retest"):
         raise ValueError("MT5_SIGNAL_MODEL must be one of: legacy, ema200_retest")
     if MT5_RETEST_EXPIRY_BARS < 0:
@@ -346,6 +349,7 @@ def build_runtime_config_snapshot(args: Any) -> dict[str, str]:
         "MT5_BASE_MAGIC": _as_text(getattr(args, "base_magic", MT5_BASE_MAGIC)),
         "MT5_ALLOW_MULTIPLE_POSITIONS": _as_text(getattr(args, "allow_multiple_positions", MT5_ALLOW_MULTIPLE_POSITIONS)),
         "MT5_LOT_PER_500_BALANCE": _as_text(getattr(args, "lot_per_500_balance", MT5_LOT_PER_500_BALANCE)),
+        "MT5_FIXED_LOT": _as_text(getattr(args, "fixed_lot", MT5_FIXED_LOT)),
         "MT5_SIGNAL_DEBUG": _as_text(getattr(args, "signal_debug", MT5_SIGNAL_DEBUG)),
         "MT5_SIGNAL_MODEL": _as_text(getattr(args, "signal_model", MT5_SIGNAL_MODEL)),
         "MT5_RETEST_EXPIRY_BARS": _as_text(getattr(args, "retest_expiry_bars", MT5_RETEST_EXPIRY_BARS)),
