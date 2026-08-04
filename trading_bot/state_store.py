@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,18 @@ class TradingStateStore:
                 CREATE TABLE IF NOT EXISTS runtime_state (
                     state_key TEXT PRIMARY KEY,
                     payload TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS error_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    details TEXT NOT NULL
                 )
                 """
             )
@@ -130,3 +143,40 @@ class TradingStateStore:
                 (key, payload),
             )
             conn.commit()
+
+    def log_error(
+        self,
+        *,
+        source: str,
+        message: str,
+        category: str = "runtime",
+        details: dict[str, Any] | None = None,
+        created_at: str | None = None,
+    ) -> None:
+        payload = json.dumps(details or {}, sort_keys=True)
+        at = created_at or datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO error_logs(created_at, source, category, message, details) VALUES(?, ?, ?, ?, ?)",
+                (at, source, category, message, payload),
+            )
+            conn.commit()
+
+    def list_errors(self, limit: int = 100) -> list[dict[str, Any]]:
+        max_rows = max(1, int(limit))
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, created_at, source, category, message, details FROM error_logs ORDER BY id DESC LIMIT ?",
+                (max_rows,),
+            ).fetchall()
+        return [
+            {
+                "id": int(row[0]),
+                "created_at": str(row[1]),
+                "source": str(row[2]),
+                "category": str(row[3]),
+                "message": str(row[4]),
+                "details": json.loads(row[5]),
+            }
+            for row in rows
+        ]

@@ -124,6 +124,9 @@ TV_WEBHOOK_HOST = os.getenv("TV_WEBHOOK_HOST", "0.0.0.0")
 TV_WEBHOOK_PORT = _as_int(os.getenv("TV_WEBHOOK_PORT"), default=8080)
 TV_WEBHOOK_PATH = os.getenv("TV_WEBHOOK_PATH", "/tradingview/webhook")
 TV_WEBHOOK_SECRET = os.getenv("TV_WEBHOOK_SECRET")
+TV_WEBHOOK_ASYNC_ACK = _as_bool(os.getenv("TV_WEBHOOK_ASYNC_ACK", "False"), default=False)
+TV_WEBHOOK_ASYNC_WORKERS = _as_int(os.getenv("TV_WEBHOOK_ASYNC_WORKERS"), default=2)
+TV_WEBHOOK_ASYNC_QUEUE_SIZE = _as_int(os.getenv("TV_WEBHOOK_ASYNC_QUEUE_SIZE"), default=500)
 TV_ALLOWED_SYMBOLS = _as_csv_list(os.getenv("TV_ALLOWED_SYMBOLS"))
 TV_ALLOWED_TIMEFRAMES = _as_csv_list(os.getenv("TV_ALLOWED_TIMEFRAMES"))
 TV_ALLOWED_SOURCE_IPS = _as_csv_list(os.getenv("TV_ALLOWED_SOURCE_IPS"))
@@ -284,6 +287,10 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
         raise ValueError("TV_POSITION_POLICY must be one of: single_global, single_timeframe, allow_multiple")
     if TV_WEBHOOK_PORT <= 0 or TV_WEBHOOK_PORT > 65535:
         raise ValueError("TV_WEBHOOK_PORT must be in 1..65535")
+    if TV_WEBHOOK_ASYNC_WORKERS <= 0:
+        raise ValueError("TV_WEBHOOK_ASYNC_WORKERS must be > 0")
+    if TV_WEBHOOK_ASYNC_QUEUE_SIZE <= 0:
+        raise ValueError("TV_WEBHOOK_ASYNC_QUEUE_SIZE must be > 0")
 
     if mode == "paper" and not BINANCE_TESTNET and not ALLOW_LIVE_TRADING:
         raise ValueError(
@@ -358,6 +365,9 @@ def build_runtime_config_snapshot(args: Any) -> dict[str, str]:
         "TV_WEBHOOK_PORT": _as_text(getattr(args, "tv_port", TV_WEBHOOK_PORT)),
         "TV_WEBHOOK_PATH": _as_text(getattr(args, "tv_path", TV_WEBHOOK_PATH)),
         "TV_WEBHOOK_SECRET": _as_text(getattr(args, "tv_secret", TV_WEBHOOK_SECRET)),
+        "TV_WEBHOOK_ASYNC_ACK": _as_text(getattr(args, "tv_async_ack", TV_WEBHOOK_ASYNC_ACK)),
+        "TV_WEBHOOK_ASYNC_WORKERS": _as_text(getattr(args, "tv_async_workers", TV_WEBHOOK_ASYNC_WORKERS)),
+        "TV_WEBHOOK_ASYNC_QUEUE_SIZE": _as_text(getattr(args, "tv_async_queue_size", TV_WEBHOOK_ASYNC_QUEUE_SIZE)),
         "TV_ALLOWED_SYMBOLS": _as_text(TV_ALLOWED_SYMBOLS),
         "TV_ALLOWED_TIMEFRAMES": _as_text(tv_allowed_timeframes),
         "TV_ALLOWED_SOURCE_IPS": _as_text(tv_allowed_source_ips),

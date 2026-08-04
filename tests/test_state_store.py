@@ -52,3 +52,20 @@ def test_state_store_runtime_state_roundtrip_and_default(tmp_path):
 
     store.set_runtime_state("daily", {"trades": 3})
     assert store.get_runtime_state("daily") == {"trades": 3}
+
+
+def test_state_store_error_log_roundtrip(tmp_path):
+    store = TradingStateStore(str(tmp_path / "state.db"))
+
+    store.log_error(
+        source="webhook",
+        message="timeout while processing",
+        category="runtime",
+        details={"symbol": "XAUUSD", "signal_id": "abc"},
+    )
+
+    rows = store.list_errors(limit=5)
+    assert len(rows) == 1
+    assert rows[0]["source"] == "webhook"
+    assert rows[0]["message"] == "timeout while processing"
+    assert rows[0]["details"]["symbol"] == "XAUUSD"

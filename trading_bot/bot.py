@@ -65,6 +65,9 @@ from .config import (
     TV_ALLOWED_SOURCE_IPS,
     TV_ALLOWED_SYMBOLS,
     TV_ALLOWED_TIMEFRAMES,
+    TV_WEBHOOK_ASYNC_ACK,
+    TV_WEBHOOK_ASYNC_QUEUE_SIZE,
+    TV_WEBHOOK_ASYNC_WORKERS,
     TV_POSITION_POLICY,
     TV_SYMBOL_OVERRIDES,
     TV_WEBHOOK_HOST,
@@ -161,10 +164,13 @@ def _log_tv_webhook_startup_config(
     allowed_source_ips = [item.strip() for item in str(args.tv_allowed_source_ips).split(",") if item.strip()]
 
     logger.info(
-        "TVWebhook startup config: host={} port={} path={} symbol_allowlist={} timeframe_allowlist={} source_ip_allowlist={}",
+        "TVWebhook startup config: host={} port={} path={} async_ack={} async_workers={} async_queue_size={} symbol_allowlist={} timeframe_allowlist={} source_ip_allowlist={}",
         args.tv_host,
         args.tv_port,
         args.tv_path,
+        args.tv_async_ack,
+        args.tv_async_workers,
+        args.tv_async_queue_size,
         list(TV_ALLOWED_SYMBOLS),
         allowed_timeframes,
         allowed_source_ips,
@@ -402,6 +408,9 @@ def main():
     parser.add_argument("--tv-port", type=int, default=TV_WEBHOOK_PORT)
     parser.add_argument("--tv-path", default=TV_WEBHOOK_PATH)
     parser.add_argument("--tv-secret", default=TV_WEBHOOK_SECRET)
+    parser.add_argument("--tv-async-ack", action=argparse.BooleanOptionalAction, default=TV_WEBHOOK_ASYNC_ACK)
+    parser.add_argument("--tv-async-workers", type=int, default=TV_WEBHOOK_ASYNC_WORKERS)
+    parser.add_argument("--tv-async-queue-size", type=int, default=TV_WEBHOOK_ASYNC_QUEUE_SIZE)
     parser.add_argument("--tv-allowed-timeframes", default=",".join(TV_ALLOWED_TIMEFRAMES))
     parser.add_argument("--tv-allowed-source-ips", default=",".join(TV_ALLOWED_SOURCE_IPS))
     parser.add_argument(
@@ -566,6 +575,9 @@ def main():
             break_even_offset_pips=args.break_even_offset_pips,
             management_interval=args.interval,
             management_limit=args.limit,
+            async_ack=args.tv_async_ack,
+            async_workers=args.tv_async_workers,
+            async_queue_size=args.tv_async_queue_size,
             allow_multiple_positions=args.allow_multiple_positions,
             lot_per_500_balance=args.lot_per_500_balance,
             fixed_lot=args.fixed_lot,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import queue
 import sys
 import threading
 import time
@@ -60,6 +61,9 @@ class WebhookTradeSettings:
     management_interval: str = "15m"
     management_limit: int = 500
     management_poll_seconds: float = 5.0
+    async_ack: bool = False
+    async_workers: int = 2
+    async_queue_size: int = 500
     allow_multiple_positions: bool = False
     position_policy: str = "single_global"
     symbol_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -581,6 +585,7 @@ def start_tradingview_webhook_server(
         raise ValueError("settings is required")
 
     effective_settings: WebhookTradeSettings = settings
+    state_store = TradingStateStore(effective_settings.state_file)
 
     normalized_path = path if path.startswith("/") else f"/{path}"
     allowed_networks = _parse_allowed_source_ips(allowed_source_ips)
@@ -593,6 +598,19 @@ def start_tradingview_webhook_server(
             {"account_key": f"account_{idx}", "factory": factory}
             for idx, factory in enumerate(effective_connector_factories, start=1)
         ]
+
+    def _log_error(
+        *,
+        source: str,
+        message: str,
+        category: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        try:
+            state_store.log_error(source=source, message=message, category=category, details=details or {})
+        except Exception:
+            # Never block webhook flow because error persistence failed.
+            logger.exception("TVWebhook failed to persist error log entry: source={} message={}", source, message)
 
     def _management_loop() -> None:
         poll_seconds = max(1.0, effective_settings.management_poll_seconds)
@@ -607,7 +625,100 @@ def start_tradingview_webhook_server(
                     logger.debug("TVWebhook manager pass complete: managed_positions={}", managed_count)
             except Exception as exc:
                 logger.warning("TVWebhook manager loop failed: {}", exc)
+                _log_error(
+                    source="tv-webhook-manager",
+                    message=str(exc),
+                    category="manager_loop",
+                    details={"component": "position_manager"},
+                )
             time.sleep(poll_seconds)
+
+    def _execute_signal_for_all_accounts(signal: dict[str, str], remote_ip: str) -> dict[str, Any]:
+        if not effective_connector_specs:
+            return {"status": "rejected", "reason": "no_accounts"}
+
+        results = []
+        for connector_spec in effective_connector_specs:
+            account_key = str(connector_spec.get("account_key") or "").strip() or None
+            factory = connector_spec.get("factory")
+            if not callable(factory):
+                continue
+            connector = factory()
+            connector.connect()
+            try:
+                account_result = process_tradingview_signal(
+                    connector,
+                    signal,
+                    effective_settings,
+                    account_key=account_key,
+                )
+                if account_key:
+                    account_result["account_key"] = account_key
+                results.append(account_result)
+            except Exception as exc:
+                _log_error(
+                    source="tv-webhook-process-signal",
+                    message=str(exc),
+                    category="signal_processing",
+                    details={
+                        "account_key": account_key,
+                        "symbol": signal.get("symbol", ""),
+                        "timeframe": signal.get("timeframe", ""),
+                        "side": signal.get("side", ""),
+                        "signal_id": signal.get("signal_id", ""),
+                        "ip": remote_ip,
+                    },
+                )
+                raise
+            finally:
+                connector.shutdown()
+
+        if len(results) == 1:
+            return results[0]
+        if results:
+            return {"status": "multi", "results": results}
+        return {"status": "rejected", "reason": "no_accounts"}
+
+    worker_queue: queue.Queue[dict[str, Any]] | None = None
+    if effective_settings.async_ack:
+        worker_queue = queue.Queue(maxsize=max(1, int(effective_settings.async_queue_size)))
+
+        def _signal_worker() -> None:
+            assert worker_queue is not None
+            while True:
+                task = worker_queue.get()
+                try:
+                    signal = task.get("signal") or {}
+                    remote_ip = str(task.get("remote_ip") or "")
+                    result = _execute_signal_for_all_accounts(signal, remote_ip)
+                    outcome = str(result.get("status", "unknown"))
+                    reason = str(result.get("reason", ""))
+                    logger.info(
+                        "TVWebhook async outcome=accepted status={} symbol={} timeframe={} side={} signal_id={} ip={} reason={}",
+                        outcome,
+                        signal.get("symbol", ""),
+                        signal.get("timeframe", ""),
+                        signal.get("side", ""),
+                        signal.get("signal_id", ""),
+                        remote_ip,
+                        reason,
+                    )
+                except Exception as exc:
+                    logger.exception("TradingView async webhook failed: {}", exc)
+                    _log_error(
+                        source="tv-webhook-async-worker",
+                        message=str(exc),
+                        category="async_worker",
+                        details={
+                            "component": "webhook_async_worker",
+                        },
+                    )
+                finally:
+                    worker_queue.task_done()
+
+        for index in range(max(1, int(effective_settings.async_workers))):
+            thread = threading.Thread(target=_signal_worker, name=f"tv-webhook-worker-{index+1}", daemon=True)
+            thread.start()
 
     class _WebhookHTTPServer(ThreadingHTTPServer):
         def handle_error(self, request, client_address) -> None:  # type: ignore[override]
@@ -670,35 +781,44 @@ def start_tradingview_webhook_server(
                     allowed_timeframes=allowed_timeframes,
                 )
 
-                if effective_connector_specs:
-                    results = []
-                    for connector_spec in effective_connector_specs:
-                        account_key = str(connector_spec.get("account_key") or "").strip() or None
-                        factory = connector_spec.get("factory")
-                        if not callable(factory):
-                            continue
-                        connector = factory()
-                        connector.connect()
-                        try:
-                            account_result = process_tradingview_signal(
-                                connector,
-                                signal,
-                                effective_settings,
-                                account_key=account_key,
-                            )
-                            if account_key:
-                                account_result["account_key"] = account_key
-                            results.append(account_result)
-                        finally:
-                            connector.shutdown()
-                    if len(results) == 1:
-                        result = results[0]
-                    elif results:
-                        result = {"status": "multi", "results": results}
-                    else:
-                        result = {"status": "rejected", "reason": "no_accounts"}
-                else:
-                    result = {"status": "rejected", "reason": "no_accounts"}
+                if worker_queue is not None:
+                    try:
+                        worker_queue.put_nowait({"signal": signal, "remote_ip": remote_ip})
+                    except queue.Full:
+                        logger.warning(
+                            "TVWebhook rejected: outcome=rejected reason=async_queue_full symbol={} timeframe={} side={} signal_id={} ip={}",
+                            signal.get("symbol", ""),
+                            signal.get("timeframe", ""),
+                            signal.get("side", ""),
+                            signal.get("signal_id", ""),
+                            remote_ip,
+                        )
+                        _log_error(
+                            source="tv-webhook-post",
+                            message="async queue full",
+                            category="queue_full",
+                            details={
+                                "symbol": signal.get("symbol", ""),
+                                "timeframe": signal.get("timeframe", ""),
+                                "side": signal.get("side", ""),
+                                "signal_id": signal.get("signal_id", ""),
+                                "ip": remote_ip,
+                            },
+                        )
+                        self._send_json(503, {"error": "async_queue_full"})
+                        return
+
+                    self._send_json(
+                        200,
+                        {
+                            "status": "accepted",
+                            "mode": "async",
+                            "signal_id": signal.get("signal_id", ""),
+                        },
+                    )
+                    return
+
+                result = _execute_signal_for_all_accounts(signal, remote_ip)
 
                 outcome = str(result.get("status", "unknown"))
                 reason = str(result.get("reason", ""))
@@ -716,10 +836,22 @@ def start_tradingview_webhook_server(
             except ValueError as exc:
                 logger.warning("TradingView webhook rejected: {}", exc)
                 logger.warning("TVWebhook outcome=rejected reason={} ip={} path={}", str(exc), remote_ip, self.path)
+                _log_error(
+                    source="tv-webhook-post",
+                    message=str(exc),
+                    category="validation",
+                    details={"ip": remote_ip, "path": self.path},
+                )
                 self._send_json(400, {"error": str(exc)})
             except Exception as exc:  # pragma: no cover - runtime integration
                 logger.exception("TradingView webhook failed: {}", exc)
                 logger.error("TVWebhook outcome=rejected reason=internal_error ip={} path={}", remote_ip, self.path)
+                _log_error(
+                    source="tv-webhook-post",
+                    message=str(exc),
+                    category="internal_error",
+                    details={"ip": remote_ip, "path": self.path},
+                )
                 self._send_json(500, {"error": str(exc)})
 
         def log_message(self, format: str, *args: Any) -> None:
