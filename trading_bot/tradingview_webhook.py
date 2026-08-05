@@ -723,8 +723,11 @@ def start_tradingview_webhook_server(
     class _WebhookHTTPServer(ThreadingHTTPServer):
         def handle_error(self, request, client_address) -> None:  # type: ignore[override]
             exc_type, exc, _ = sys.exc_info()
-            if exc_type is ConnectionResetError or isinstance(exc, ConnectionResetError):
-                logger.debug("TVWebhook {} - connection reset by peer", client_address[0])
+            if exc_type in (ConnectionResetError, ConnectionAbortedError, BrokenPipeError) or isinstance(
+                exc,
+                (ConnectionResetError, ConnectionAbortedError, BrokenPipeError),
+            ):
+                logger.debug("TVWebhook {} - client disconnected during response", client_address[0])
                 return
             super().handle_error(request, client_address)
 
