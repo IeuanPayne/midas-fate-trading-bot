@@ -49,6 +49,19 @@ def _safe_float(value, default: float = 0.0) -> float:
         return default
 
 
+def _market_snapshot(connector: MT5Connector, symbol: str, pip_size: float) -> dict[str, float]:
+    bid = _safe_float(connector.get_symbol_price(symbol, side="SELL"), 0.0)
+    ask = _safe_float(connector.get_symbol_price(symbol, side="BUY"), 0.0)
+    spread = ask - bid if bid > 0 and ask > 0 else 0.0
+    spread_pips = spread / pip_size if pip_size > 0 and spread >= 0 else 0.0
+    return {
+        "bid": bid,
+        "ask": ask,
+        "spread": spread,
+        "spread_pips": spread_pips,
+    }
+
+
 def _today_key() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
@@ -729,6 +742,7 @@ def _maybe_apply_break_even_stop(
         return
 
     response = connector.modify_position_sltp(symbol=symbol, position=position, sl=normalized_sl, tp=normalized_tp)
+    snapshot = _market_snapshot(connector, symbol, pip_size)
     tracked["sl"] = normalized_sl
     tracked["updated_at"] = latest_close_time
     if tracked:
@@ -747,6 +761,15 @@ def _maybe_apply_break_even_stop(
         break_even_offset_pips,
         effective_offset_pips,
         response,
+    )
+    logger.info(
+        "MT5 break-even market snapshot: symbol={} side={} bid={} ask={} spread={} spread_pips={}",
+        symbol,
+        side,
+        snapshot["bid"],
+        snapshot["ask"],
+        snapshot["spread"],
+        snapshot["spread_pips"],
     )
 
 
@@ -798,6 +821,34 @@ def _manage_existing_mt5_position(
         if exit_price <= 0:
             exit_price = _safe_float(df.iloc[-1].get("close", 0.0), 0.0)
 
+        tracked_sl = _safe_float(tracked_position.get("sl", 0.0), 0.0)
+        tracked_tp = _safe_float(tracked_position.get("tp", 0.0), 0.0)
+        close_reason = str(outcome.reason if outcome else "state_reconcile")
+        inferred_exit = "unknown"
+        tolerance = max(pip_size, 1e-9)
+        if tracked_sl > 0 and abs(exit_price - tracked_sl) <= tolerance:
+            inferred_exit = "stop_loss"
+        elif tracked_tp > 0 and abs(exit_price - tracked_tp) <= tolerance:
+            inferred_exit = "take_profit"
+        snapshot_now = _market_snapshot(connector, symbol, pip_size)
+
+        logger.info(
+            "MT5 position close snapshot: symbol={} side={} entry={} exit={} tracked_sl={} tracked_tp={} close_reason={} inferred_exit={} bid_now={} ask_now={} spread_now={} spread_pips_now={} closed_at={}",
+            symbol,
+            side,
+            entry_price,
+            exit_price,
+            tracked_sl,
+            tracked_tp,
+            close_reason,
+            inferred_exit,
+            snapshot_now["bid"],
+            snapshot_now["ask"],
+            snapshot_now["spread"],
+            snapshot_now["spread_pips"],
+            outcome.close_time if outcome else latest_close_time,
+        )
+
         if entry_price > 0 and qty > 0 and exit_price > 0:
             if side == "BUY":
                 estimated_pnl = (exit_price - entry_price) * qty
@@ -814,7 +865,7 @@ def _manage_existing_mt5_position(
                 exit_price,
                 realized_pnl,
                 outcome.close_time if outcome else latest_close_time,
-                outcome.reason if outcome else "state_reconcile",
+                close_reason,
             )
             _record_exit_risk_metrics(state_store, position_key, exit_price)
         state_store.clear_position(position_key)
