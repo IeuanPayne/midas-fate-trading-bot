@@ -3,7 +3,8 @@ param(
     [string]$PythonPath = "",
     [string]$Interval = "15m",
     [string]$StateFile = "mt5_trading_state.db",
-    [string]$Host = "0.0.0.0",
+    [Alias("Host")]
+    [string]$BindHost = "0.0.0.0",
     [int]$Port = 80,
     [string]$Path = "/tradingview/webhook"
 )
@@ -61,22 +62,22 @@ try {
     Set-Location $RepoPath
     $env:PYTHONPATH = $RepoPath
 
-    Write-WrapperLog "Wrapper init: RepoPath=$RepoPath PythonPath=$PythonPath Interval=$Interval StateFile=$StateFile Host=$Host Port=$Port Path=$Path"
+    Write-WrapperLog "Wrapper init: RepoPath=$RepoPath PythonPath=$PythonPath Interval=$Interval StateFile=$StateFile Host=$BindHost Port=$Port Path=$Path"
 
     while ($true) {
         Write-WrapperLog "Starting TradingView webhook bot"
 
-        $args = @(
+        $botArgs = @(
             "-m", "trading_bot.bot",
             "--mode", "tv-webhook",
             "--interval", "$Interval",
             "--state-file", "$StateFile",
-            "--tv-host", "$Host",
+            "--tv-host", "$BindHost",
             "--tv-port", "$Port",
             "--tv-path", "$Path"
         )
 
-        & $PythonPath @args
+        & $PythonPath @botArgs
         $exitCode = $LASTEXITCODE
 
         Write-WrapperLog "TradingView webhook bot exited with code $exitCode"
