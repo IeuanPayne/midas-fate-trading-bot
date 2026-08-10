@@ -6,7 +6,9 @@ param(
     [Alias("Host")]
     [string]$BindHost = "0.0.0.0",
     [int]$Port = 80,
-    [string]$Path = "/tradingview/webhook"
+    [string]$Path = "/tradingview/webhook",
+    [switch]$SingleRun,
+    [int]$RestartDelaySeconds = 30
 )
 
 $ErrorActionPreference = "Stop"
@@ -62,7 +64,8 @@ try {
     Set-Location $RepoPath
     $env:PYTHONPATH = $RepoPath
 
-    Write-WrapperLog "Wrapper init: RepoPath=$RepoPath PythonPath=$PythonPath Interval=$Interval StateFile=$StateFile Host=$BindHost Port=$Port Path=$Path"
+    $mode = if ($SingleRun) { "single-run" } else { "restart-loop" }
+    Write-WrapperLog "Wrapper init: mode=$mode RepoPath=$RepoPath PythonPath=$PythonPath Interval=$Interval StateFile=$StateFile Host=$BindHost Port=$Port Path=$Path RestartDelaySeconds=$RestartDelaySeconds"
 
     while ($true) {
         Write-WrapperLog "Starting TradingView webhook bot"
@@ -82,13 +85,17 @@ try {
 
         Write-WrapperLog "TradingView webhook bot exited with code $exitCode"
 
+        if ($SingleRun) {
+            exit $exitCode
+        }
+
         # Exit cleanly when process exited without error.
         if ($exitCode -eq 0) {
             break
         }
 
-        Write-WrapperLog "Restarting in 30 seconds"
-        Start-Sleep -Seconds 30
+        Write-WrapperLog "Restarting in $RestartDelaySeconds seconds"
+        Start-Sleep -Seconds $RestartDelaySeconds
     }
 
     exit 0
