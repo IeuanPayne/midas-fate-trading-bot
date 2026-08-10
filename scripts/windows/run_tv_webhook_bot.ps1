@@ -10,6 +10,36 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$FallbackLogDir = Join-Path $env:ProgramData "TradingBot\logs"
+$FallbackLog = Join-Path $FallbackLogDir "tv_webhook_wrapper.log"
+$WrapperLog = ""
+
+function Write-WrapperLog {
+    param(
+        [string]$Message
+    )
+
+    $stamp = (Get-Date).ToString("s")
+    $line = "[$stamp] $Message"
+    $targets = @($WrapperLog, $FallbackLog)
+
+    foreach ($target in $targets) {
+        if ([string]::IsNullOrWhiteSpace($target)) {
+            continue
+        }
+        try {
+            $targetDir = Split-Path -Parent $target
+            if (-not [string]::IsNullOrWhiteSpace($targetDir) -and -not (Test-Path $targetDir)) {
+                New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+            }
+            Add-Content -Path $target -Value $line
+            return
+        } catch {
+            continue
+        }
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($RepoPath)) {
     $RepoPath = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 }
@@ -19,13 +49,11 @@ if ([string]::IsNullOrWhiteSpace($PythonPath)) {
 }
 
 $LogDir = Join-Path $RepoPath "logs"
-if (-not (Test-Path $LogDir)) {
-    New-Item -ItemType Directory -Path $LogDir | Out-Null
-}
-
 $WrapperLog = Join-Path $LogDir "tv_webhook_wrapper.log"
 
 try {
+    Write-WrapperLog "Wrapper preflight: RepoPath=$RepoPath PythonPath=$PythonPath"
+
     if (-not (Test-Path $PythonPath)) {
         throw "Python executable not found at $PythonPath"
     }
@@ -33,12 +61,10 @@ try {
     Set-Location $RepoPath
     $env:PYTHONPATH = $RepoPath
 
-    $startStamp = (Get-Date).ToString("s")
-    Add-Content -Path $WrapperLog -Value "[$startStamp] Wrapper init: RepoPath=$RepoPath PythonPath=$PythonPath Interval=$Interval StateFile=$StateFile Host=$Host Port=$Port Path=$Path"
+    Write-WrapperLog "Wrapper init: RepoPath=$RepoPath PythonPath=$PythonPath Interval=$Interval StateFile=$StateFile Host=$Host Port=$Port Path=$Path"
 
     while ($true) {
-        $stamp = (Get-Date).ToString("s")
-        Add-Content -Path $WrapperLog -Value "[$stamp] Starting TradingView webhook bot"
+        Write-WrapperLog "Starting TradingView webhook bot"
 
         $args = @(
             "-m", "trading_bot.bot",
@@ -53,22 +79,20 @@ try {
         & $PythonPath @args
         $exitCode = $LASTEXITCODE
 
-        $doneStamp = (Get-Date).ToString("s")
-        Add-Content -Path $WrapperLog -Value "[$doneStamp] TradingView webhook bot exited with code $exitCode"
+        Write-WrapperLog "TradingView webhook bot exited with code $exitCode"
 
         # Exit cleanly when process exited without error.
         if ($exitCode -eq 0) {
             break
         }
 
-        Add-Content -Path $WrapperLog -Value "[$doneStamp] Restarting in 30 seconds"
+        Write-WrapperLog "Restarting in 30 seconds"
         Start-Sleep -Seconds 30
     }
 
     exit 0
 } catch {
-    $errStamp = (Get-Date).ToString("s")
-    Add-Content -Path $WrapperLog -Value "[$errStamp] Wrapper fatal error: $($_.Exception.Message)"
-    Add-Content -Path $WrapperLog -Value "[$errStamp] Stack: $($_.ScriptStackTrace)"
+    Write-WrapperLog "Wrapper fatal error: $($_.Exception.Message)"
+    Write-WrapperLog "Stack: $($_.ScriptStackTrace)"
     exit 1
 }
