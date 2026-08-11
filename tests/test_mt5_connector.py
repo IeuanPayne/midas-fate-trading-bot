@@ -286,6 +286,7 @@ def test_order_paths_and_closed_outcome(monkeypatch):
 
     position = __import__("trading_bot.mt5_connector", fromlist=["MT5Position"]).MT5Position(
         ticket=10,
+        symbol="EURAUD",
         side="BUY",
         volume=0.2,
         price_open=1.64,

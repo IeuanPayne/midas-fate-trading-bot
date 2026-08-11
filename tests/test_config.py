@@ -35,6 +35,13 @@ def _set_valid_runtime_constants(monkeypatch):
     monkeypatch.setattr(config, "TV_WEBHOOK_PORT", 8080)
     monkeypatch.setattr(config, "BINANCE_TESTNET", True)
     monkeypatch.setattr(config, "ALLOW_LIVE_TRADING", False)
+    monkeypatch.setattr(config, "MT5_ACCOUNT", "")
+    monkeypatch.setattr(config, "MT5_DEFAULT_ACCOUNT", "")
+    monkeypatch.setattr(config, "MT5_ACCOUNTS", [])
+    monkeypatch.setattr(config, "MT5_ACCOUNT_PROFILES", {})
+    monkeypatch.setattr(config, "MT5_COPY_MASTER_ACCOUNT", "")
+    monkeypatch.setattr(config, "MT5_COPY_POLL_SECONDS", 5.0)
+    monkeypatch.setattr(config, "MT5_COPY_MAX_SLIPPAGE", 30)
 
 
 def test_parser_helpers():
@@ -90,6 +97,23 @@ def test_resolve_mt5_account_uses_named_profile(monkeypatch):
     assert resolved["terminal_path"] == "/tmp/terminal"
 
 
+def test_resolve_mt5_account_preserves_profile_metadata(monkeypatch):
+    monkeypatch.setattr(config, "MT5_ACCOUNT_PROFILES", {
+        "master": {
+            "login": "111",
+            "password": "secret",
+            "server": "demo",
+            "role": "master",
+            "allowed_symbols": ["XAUUSD"],
+        }
+    })
+
+    resolved = config.resolve_mt5_account("master")
+
+    assert resolved["role"] == "master"
+    assert resolved["allowed_symbols"] == ["XAUUSD"]
+
+
 def test_resolve_mt5_accounts_uses_list_in_order(monkeypatch):
     monkeypatch.setattr(config, "MT5_ACCOUNT_PROFILES", {
         "demo-1": {"login": "111", "password": "demo-1", "server": "demo"},
@@ -102,6 +126,32 @@ def test_resolve_mt5_accounts_uses_list_in_order(monkeypatch):
     assert [item["account"] for item in resolved] == ["demo-2", "demo-1"]
     assert resolved[0]["login"] == "222"
     assert resolved[1]["login"] == "111"
+
+
+def test_resolve_mt5_copy_profiles_uses_explicit_master(monkeypatch):
+    monkeypatch.setattr(config, "MT5_ACCOUNT_PROFILES", {
+        "master": {"login": "111", "password": "m", "server": "demo", "role": "master"},
+        "follower-a": {
+            "login": "222",
+            "password": "f1",
+            "server": "demo",
+            "role": "follower",
+            "source_account": "master",
+        },
+        "follower-b": {
+            "login": "333",
+            "password": "f2",
+            "server": "demo",
+            "role": "follower",
+            "source_account": "other",
+        },
+    })
+    monkeypatch.setattr(config, "MT5_ACCOUNTS", ["master", "follower-a", "follower-b"])
+
+    master, followers = config.resolve_mt5_copy_profiles("master")
+
+    assert master["account"] == "master"
+    assert [item["account"] for item in followers] == ["follower-a"]
 
 
 def test_validate_runtime_args_rejects_disabled_mt5_for_mt5_modes(monkeypatch):

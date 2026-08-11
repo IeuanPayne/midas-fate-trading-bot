@@ -26,6 +26,13 @@ from .config import (
     MT5_BREAK_EVEN_ENABLED,
     MT5_BREAK_EVEN_OFFSET_PIPS,
     MT5_BREAK_EVEN_TRIGGER_PIPS,
+    MT5_COPY_ENABLED,
+    MT5_COPY_MASTER_ACCOUNT,
+    MT5_COPY_MAX_SLIPPAGE,
+    MT5_COPY_POLL_SECONDS,
+    MT5_COPY_SYNC_CLOSE,
+    MT5_COPY_SYNC_PARTIAL,
+    MT5_COPY_SYNC_SLTP,
     MT5_DEFAULT_ACCOUNT,
     MT5_DYNAMIC_SLTP,
     MT5_ENTRY_ON_TOUCH,
@@ -82,6 +89,7 @@ from .execution import run_paper_trade
 from .grid_backtest import print_grid_summary, run_grid_backtest
 from .metrics_persistence import HTMLReportGenerator
 from .mt5_connector import MT5Connector
+from .mt5_copier import run_mt5_copy_service
 from .mt5_execution import run_mt5_trade
 from .state_store import TradingStateStore
 from .tradingview_webhook import WebhookTradeSettings, start_tradingview_webhook_server
@@ -142,6 +150,21 @@ def _build_mt5_account_plan(args: argparse.Namespace) -> list[dict[str, object]]
             len(config.MT5_ACCOUNTS or []),
         )
     return config.resolve_mt5_accounts(requested_accounts)
+
+
+def _build_tv_webhook_account_plan(args: argparse.Namespace) -> list[dict[str, object]]:
+    if getattr(args, "mt5_copy_enabled", False):
+        master_account_name = str(getattr(args, "mt5_copy_master_account", "") or "").strip()
+        master_profile, _ = config.resolve_mt5_copy_profiles(master_account_name)
+        resolved_master_name = _account_key(master_profile)
+        if args.mt5_account and str(args.mt5_account).strip() != resolved_master_name:
+            logger.warning(
+                "TV webhook copy-trading override active: ignoring mt5-account={} and routing to master account={}",
+                args.mt5_account,
+                resolved_master_name,
+            )
+        return [master_profile]
+    return _build_mt5_account_plan(args)
 
 
 def _account_key(account: dict[str, object]) -> str:
@@ -350,7 +373,7 @@ def main():
     parser.add_argument("--ema3-len", "--slow", dest="ema3_len", type=int, default=EMA3_LEN)
     parser.add_argument("--ema4-len", dest="ema4_len", type=int, default=EMA4_LEN)
     parser.add_argument("--ema5-len", dest="ema5_len", type=int, default=EMA5_LEN)
-    parser.add_argument("--mode", choices=["backtest", "paper", "grid-backtest", "mt5", "tv-webhook"], default="backtest")
+    parser.add_argument("--mode", choices=["backtest", "paper", "grid-backtest", "mt5", "tv-webhook", "mt5-copy"], default="backtest")
     parser.add_argument("--session", choices=["London", "NewYork", "Both", "Off"], default=SESSION)
     parser.add_argument("--london-start", type=int, default=LONDON_START)
     parser.add_argument("--london-end", type=int, default=LONDON_END)
@@ -404,6 +427,13 @@ def main():
         default=None,
         help="Run a single named MT5 account profile. If omitted, MT5_ACCOUNTS (or fallback defaults) are used.",
     )
+    parser.add_argument("--mt5-copy-enabled", action=argparse.BooleanOptionalAction, default=MT5_COPY_ENABLED)
+    parser.add_argument("--mt5-copy-master-account", default=MT5_COPY_MASTER_ACCOUNT)
+    parser.add_argument("--mt5-copy-poll-seconds", type=float, default=MT5_COPY_POLL_SECONDS)
+    parser.add_argument("--mt5-copy-sync-close", action=argparse.BooleanOptionalAction, default=MT5_COPY_SYNC_CLOSE)
+    parser.add_argument("--mt5-copy-sync-sltp", action=argparse.BooleanOptionalAction, default=MT5_COPY_SYNC_SLTP)
+    parser.add_argument("--mt5-copy-sync-partial", action=argparse.BooleanOptionalAction, default=MT5_COPY_SYNC_PARTIAL)
+    parser.add_argument("--mt5-copy-max-slippage", type=int, default=MT5_COPY_MAX_SLIPPAGE)
     parser.add_argument("--tv-host", default=TV_WEBHOOK_HOST)
     parser.add_argument("--tv-port", type=int, default=TV_WEBHOOK_PORT)
     parser.add_argument("--tv-path", default=TV_WEBHOOK_PATH)
@@ -537,7 +567,7 @@ def main():
 
         magic = _effective_magic(args.interval, args.base_magic, args.auto_magic)
 
-        accounts = _build_mt5_account_plan(args)
+        accounts = _build_tv_webhook_account_plan(args)
         connector_specs: list[dict[str, object]] = []
         for account in accounts:
             account_name = _account_key(account)
@@ -597,6 +627,29 @@ def main():
             allowed_symbols=TV_ALLOWED_SYMBOLS,
             allowed_timeframes=[item.strip() for item in str(args.tv_allowed_timeframes).split(",") if item.strip()],
             allowed_source_ips=[item.strip() for item in str(args.tv_allowed_source_ips).split(",") if item.strip()],
+        )
+    elif args.mode == "mt5-copy":
+        if not args.mt5_copy_enabled:
+            parser.error("mt5-copy mode requires MT5_COPY_ENABLED=True (or --mt5-copy-enabled)")
+
+        def _copy_connector_factory(account: dict[str, object], magic: int) -> MT5Connector:
+            return MT5Connector(
+                login=int(str(account.get("login") or "0")),
+                password=str(account.get("password") or ""),
+                server=str(account.get("server") or ""),
+                terminal_path=str(account.get("terminal_path") or "") or None,
+                deviation=args.mt5_copy_max_slippage,
+                magic=magic,
+            )
+
+        run_mt5_copy_service(
+            connector_factory=_copy_connector_factory,
+            state_file=args.state_file,
+            master_account_name=args.mt5_copy_master_account,
+            poll_seconds=args.mt5_copy_poll_seconds,
+            pip_size=args.pip_size,
+            sync_sltp=args.mt5_copy_sync_sltp,
+            sync_close=args.mt5_copy_sync_close,
         )
     elif args.mode == "grid-backtest":
         results = run_grid_backtest(

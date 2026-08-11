@@ -27,12 +27,14 @@ _TIMEFRAME_MAP = {
 @dataclass
 class MT5Position:
     ticket: int
+    symbol: str
     side: str
     volume: float
     price_open: float
     magic: int
     sl: float = 0.0
     tp: float = 0.0
+    comment: str = ""
 
 
 @dataclass
@@ -179,29 +181,66 @@ class MT5Connector:
         return float(tick.ask - tick.bid) / pip_size
 
     def get_net_position(self, symbol: str, magic: int | None = None) -> MT5Position | None:
-        positions = mt5.positions_get(symbol=symbol)
+        positions = self.get_open_positions(symbol=symbol, magic=magic)
         if not positions:
             return None
-        pos = None
-        if magic is None:
-            pos = positions[0]
+        return positions[0]
+
+    def get_open_positions(self, symbol: str | None = None, magic: int | None = None) -> list[MT5Position]:
+        if symbol:
+            positions = mt5.positions_get(symbol=symbol)
         else:
-            for candidate in positions:
-                if int(getattr(candidate, "magic", 0)) == int(magic):
-                    pos = candidate
-                    break
-        if pos is None:
+            positions = mt5.positions_get()
+        if not positions:
+            return []
+
+        filtered: list[MT5Position] = []
+        for pos in positions:
+            pos_magic = int(getattr(pos, "magic", 0))
+            if magic is not None and pos_magic != int(magic):
+                continue
+            side = "BUY" if int(pos.type) == mt5.POSITION_TYPE_BUY else "SELL"
+            filtered.append(
+                MT5Position(
+                    ticket=int(pos.ticket),
+                    symbol=str(getattr(pos, "symbol", "") or symbol or ""),
+                    side=side,
+                    volume=float(pos.volume),
+                    price_open=float(pos.price_open),
+                    magic=pos_magic,
+                    sl=float(getattr(pos, "sl", 0.0) or 0.0),
+                    tp=float(getattr(pos, "tp", 0.0) or 0.0),
+                    comment=str(getattr(pos, "comment", "") or ""),
+                )
+            )
+        return filtered
+
+    def get_position_by_ticket(self, ticket: int) -> MT5Position | None:
+        if ticket <= 0:
             return None
-        side = "BUY" if int(pos.type) == mt5.POSITION_TYPE_BUY else "SELL"
-        return MT5Position(
-            ticket=int(pos.ticket),
-            side=side,
-            volume=float(pos.volume),
-            price_open=float(pos.price_open),
-            magic=int(getattr(pos, "magic", 0)),
-            sl=float(getattr(pos, "sl", 0.0) or 0.0),
-            tp=float(getattr(pos, "tp", 0.0) or 0.0),
-        )
+
+        positions = mt5.positions_get(ticket=ticket)
+        if not positions:
+            positions = mt5.positions_get()
+        if not positions:
+            return None
+
+        for pos in positions:
+            if int(getattr(pos, "ticket", 0)) != int(ticket):
+                continue
+            side = "BUY" if int(pos.type) == mt5.POSITION_TYPE_BUY else "SELL"
+            return MT5Position(
+                ticket=int(pos.ticket),
+                symbol=str(getattr(pos, "symbol", "") or ""),
+                side=side,
+                volume=float(pos.volume),
+                price_open=float(pos.price_open),
+                magic=int(getattr(pos, "magic", 0)),
+                sl=float(getattr(pos, "sl", 0.0) or 0.0),
+                tp=float(getattr(pos, "tp", 0.0) or 0.0),
+                comment=str(getattr(pos, "comment", "") or ""),
+            )
+        return None
 
     def modify_position_sltp(self, symbol: str, position: MT5Position, sl: float, tp: float | None = None) -> dict[str, Any]:
         """Update SL/TP for an existing open position."""

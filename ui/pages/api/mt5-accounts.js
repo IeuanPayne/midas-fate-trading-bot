@@ -90,6 +90,117 @@ function normalizeProfileName(value) {
     return String(value || '').trim();
 }
 
+function parseCsvItems(value) {
+    if (Array.isArray(value)) {
+        return value.map((item) => String(item || '').trim()).filter(Boolean);
+    }
+    return String(value || '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+}
+
+function parseMagicFilter(value) {
+    return parseCsvItems(value)
+        .map((item) => Number.parseInt(item, 10))
+        .filter((item) => Number.isFinite(item));
+}
+
+function parseJsonMap(value) {
+    if (!value) {
+        return {};
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        return value;
+    }
+    try {
+        const parsed = JSON.parse(String(value));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return {};
+        }
+        return parsed;
+    } catch {
+        return {};
+    }
+}
+
+function normalizeBoolean(value, defaultValue = false) {
+    if (typeof value === 'boolean') {
+        return value;
+    }
+    if (typeof value === 'string') {
+        const normalized = value.trim().toLowerCase();
+        if (!normalized) {
+            return defaultValue;
+        }
+        return ['1', 'true', 'yes', 'on'].includes(normalized);
+    }
+    if (typeof value === 'number') {
+        return Boolean(value);
+    }
+    return defaultValue;
+}
+
+function normalizeNumber(value, defaultValue = 0) {
+    const parsed = Number.parseFloat(String(value ?? ''));
+    return Number.isFinite(parsed) ? parsed : defaultValue;
+}
+
+function serializeProfile(name, profile) {
+    const allowedSymbols = Array.isArray(profile.allowed_symbols) ? profile.allowed_symbols : parseCsvItems(profile.allowed_symbols);
+    const magicFilter = Array.isArray(profile.magic_filter) ? profile.magic_filter : parseMagicFilter(profile.magic_filter);
+    const symbolMap = parseJsonMap(profile.symbol_map);
+    return {
+        name,
+        login: String(profile.login || ''),
+        server: String(profile.server || ''),
+        terminalPath: String(profile.terminal_path || ''),
+        hasPassword: Boolean(String(profile.password || '')),
+        role: String(profile.role || '').trim() || 'follower',
+        enabled: normalizeBoolean(profile.enabled, true),
+        sourceAccount: String(profile.source_account || '').trim(),
+        riskMode: String(profile.risk_mode || '').trim() || 'risk_pct',
+        riskPct: normalizeNumber(profile.risk_pct, 1.0),
+        fixedLot: normalizeNumber(profile.fixed_lot, 0.0),
+        multiplier: normalizeNumber(profile.multiplier, 1.0),
+        syncSl: normalizeBoolean(profile.sync_sl, true),
+        syncTp: normalizeBoolean(profile.sync_tp, true),
+        syncClose: normalizeBoolean(profile.sync_close, true),
+        allowedSymbols: allowedSymbols.join(','),
+        magicFilter: magicFilter.join(','),
+        commentFilter: String(profile.comment_filter || ''),
+        copyManualTrades: normalizeBoolean(profile.copy_manual_trades, true),
+        symbolMapText: JSON.stringify(symbolMap),
+    };
+}
+
+function buildProfileFromBody(body, existingProfile = {}) {
+    const role = String(body.role || existingProfile.role || 'follower').trim().toLowerCase() === 'master' ? 'master' : 'follower';
+    const nextProfile = {
+        ...existingProfile,
+        login: String(body.login || '').trim(),
+        password: typeof body.password === 'string' && body.password !== '' ? body.password : String(existingProfile.password || ''),
+        server: String(body.server || '').trim(),
+        terminal_path: String(body.terminalPath || '').trim(),
+        role,
+        enabled: normalizeBoolean(body.enabled, normalizeBoolean(existingProfile.enabled, true)),
+        source_account: role === 'follower' ? String(body.sourceAccount || '').trim() : '',
+        risk_mode: role === 'follower' ? String(body.riskMode || existingProfile.risk_mode || 'risk_pct').trim() || 'risk_pct' : '',
+        risk_pct: role === 'follower' ? normalizeNumber(body.riskPct, normalizeNumber(existingProfile.risk_pct, 1.0)) : 0,
+        fixed_lot: role === 'follower' ? normalizeNumber(body.fixedLot, normalizeNumber(existingProfile.fixed_lot, 0.0)) : 0,
+        multiplier: role === 'follower' ? normalizeNumber(body.multiplier, normalizeNumber(existingProfile.multiplier, 1.0)) : 1.0,
+        sync_sl: role === 'follower' ? normalizeBoolean(body.syncSl, normalizeBoolean(existingProfile.sync_sl, true)) : false,
+        sync_tp: role === 'follower' ? normalizeBoolean(body.syncTp, normalizeBoolean(existingProfile.sync_tp, true)) : false,
+        sync_close: role === 'follower' ? normalizeBoolean(body.syncClose, normalizeBoolean(existingProfile.sync_close, true)) : false,
+        allowed_symbols: role === 'master' ? parseCsvItems(body.allowedSymbols || existingProfile.allowed_symbols) : [],
+        magic_filter: role === 'master' ? parseMagicFilter(body.magicFilter || existingProfile.magic_filter) : [],
+        comment_filter: role === 'master' ? String(body.commentFilter || existingProfile.comment_filter || '').trim() : '',
+        copy_manual_trades: role === 'master' ? normalizeBoolean(body.copyManualTrades, normalizeBoolean(existingProfile.copy_manual_trades, true)) : false,
+        symbol_map: role === 'follower' ? parseJsonMap(body.symbolMapText || existingProfile.symbol_map) : {},
+    };
+    return nextProfile;
+}
+
 function getProfilesFromEnv() {
     const envPath = getDeploymentEnvPath();
     const envValues = parseEnvFile(envPath);
@@ -104,13 +215,7 @@ function getProfilesFromEnv() {
 
     const list = Object.entries(profiles)
         .filter(([name, profile]) => name && profile && typeof profile === 'object' && !Array.isArray(profile))
-        .map(([name, profile]) => ({
-            name,
-            login: String(profile.login || ''),
-            server: String(profile.server || ''),
-            terminalPath: String(profile.terminal_path || ''),
-            hasPassword: Boolean(String(profile.password || '')),
-        }))
+        .map(([name, profile]) => serializeProfile(name, profile))
         .sort((left, right) => left.name.localeCompare(right.name));
 
     return {
@@ -177,17 +282,12 @@ export default function handler(req, res) {
                 return;
             }
 
-            profiles[name] = {
-                login,
-                password,
-                server,
-                terminal_path: terminalPath,
-            };
+            profiles[name] = buildProfileFromBody({ ...body, terminalPath, password, login, server }, { password: '' });
 
             const accountOptions = persistProfilesAndAccounts(envPath, envValues, profiles);
             res.status(201).json({
                 message: 'MT5 account profile created.',
-                account: { name, login, server, terminalPath, hasPassword: true },
+                account: serializeProfile(name, profiles[name]),
                 accountOptions,
             });
         } catch (error) {
@@ -225,12 +325,10 @@ export default function handler(req, res) {
             }
 
             const existing = profiles[name] || {};
-            const nextProfile = {
-                login,
-                password: password !== null && password !== '' ? password : String(existing.password || ''),
-                server,
-                terminal_path: terminalPath,
-            };
+            const nextProfile = buildProfileFromBody(
+                { ...body, password, login, server, terminalPath },
+                existing,
+            );
 
             if (!nextProfile.password) {
                 badRequest(res, 'password is required');
@@ -255,13 +353,7 @@ export default function handler(req, res) {
             const accountOptions = persistProfilesAndAccounts(envPath, envValues, profiles, { excludeAccounts: [name] });
             res.status(200).json({
                 message: 'MT5 account profile updated.',
-                account: {
-                    name: nextName,
-                    login,
-                    server,
-                    terminalPath,
-                    hasPassword: true,
-                },
+                account: serializeProfile(nextName, profiles[nextName]),
                 accountOptions,
             });
         } catch (error) {

@@ -31,6 +31,21 @@ function emptyAccountDraft(account) {
         server: account.server,
         terminalPath: account.terminalPath || '',
         hasPassword: Boolean(account.hasPassword),
+        role: account.role || 'follower',
+        enabled: account.enabled !== false,
+        sourceAccount: account.sourceAccount || '',
+        riskMode: account.riskMode || 'risk_pct',
+        riskPct: account.riskPct ?? 1.0,
+        fixedLot: account.fixedLot ?? 0,
+        multiplier: account.multiplier ?? 1,
+        syncSl: account.syncSl !== false,
+        syncTp: account.syncTp !== false,
+        syncClose: account.syncClose !== false,
+        allowedSymbols: account.allowedSymbols || '',
+        magicFilter: account.magicFilter || '',
+        commentFilter: account.commentFilter || '',
+        copyManualTrades: account.copyManualTrades !== false,
+        symbolMapText: account.symbolMapText || '{}',
     };
 }
 
@@ -49,6 +64,21 @@ export default function UsersPage() {
         password: '',
         server: '',
         terminalPath: '',
+        role: 'follower',
+        enabled: true,
+        sourceAccount: '',
+        riskMode: 'risk_pct',
+        riskPct: 1.0,
+        fixedLot: 0,
+        multiplier: 1.0,
+        syncSl: true,
+        syncTp: true,
+        syncClose: true,
+        allowedSymbols: '',
+        magicFilter: '',
+        commentFilter: '',
+        copyManualTrades: true,
+        symbolMapText: '{}',
     });
     const [accountOptions, setAccountOptions] = useState([]);
     const [newlyCreated, setNewlyCreated] = useState(null);
@@ -125,6 +155,7 @@ export default function UsersPage() {
     }, []);
 
     const sortedUsers = useMemo(() => users.slice().sort((left, right) => left.username.localeCompare(right.username)), [users]);
+    const accountNameOptions = useMemo(() => accounts.map((account) => account.name).sort((left, right) => left.localeCompare(right)), [accounts]);
 
     const updateDraft = (username, key, value) => {
         setDrafts((prev) => ({
@@ -144,6 +175,106 @@ export default function UsersPage() {
                 [key]: value,
             },
         }));
+    };
+
+    const renderAccountRoleFields = (draft, onChange, accountName) => {
+        const isMaster = String(draft.role || 'follower') === 'master';
+        const sourceChoices = accountNameOptions.filter((option) => option !== accountName);
+
+        return (
+            <>
+                <div className="config-field">
+                    <span>Role</span>
+                    <select value={draft.role || 'follower'} onChange={(e) => onChange('role', e.target.value)} className="value-input">
+                        <option value="master">Master</option>
+                        <option value="follower">Follower</option>
+                    </select>
+                </div>
+                <div className="config-field">
+                    <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                        <input type="checkbox" checked={Boolean(draft.enabled)} onChange={(e) => onChange('enabled', e.target.checked)} />
+                        <span>Enabled</span>
+                    </label>
+                </div>
+                {isMaster ? (
+                    <>
+                        <div className="config-field">
+                            <span>Allowed Symbols</span>
+                            <input value={draft.allowedSymbols || ''} onChange={(e) => onChange('allowedSymbols', e.target.value)} className="value-input" placeholder="XAUUSD,EURUSD" />
+                        </div>
+                        <div className="config-field">
+                            <span>Magic Filter</span>
+                            <input value={draft.magicFilter || ''} onChange={(e) => onChange('magicFilter', e.target.value)} className="value-input" placeholder="20260634,20260635" />
+                        </div>
+                        <div className="config-field">
+                            <span>Comment Filter</span>
+                            <input value={draft.commentFilter || ''} onChange={(e) => onChange('commentFilter', e.target.value)} className="value-input" placeholder="Optional comment substring" />
+                        </div>
+                        <div className="config-field">
+                            <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                <input type="checkbox" checked={Boolean(draft.copyManualTrades)} onChange={(e) => onChange('copyManualTrades', e.target.checked)} />
+                                <span>Copy Manual Trades</span>
+                            </label>
+                        </div>
+                    </>
+                ) : (
+                    <>
+                        <div className="config-field">
+                            <span>Source Account</span>
+                            <select value={draft.sourceAccount || ''} onChange={(e) => onChange('sourceAccount', e.target.value)} className="value-input">
+                                <option value="">Select master account</option>
+                                {sourceChoices.map((option) => (
+                                    <option key={option} value={option}>{option}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="config-field">
+                            <span>Risk Mode</span>
+                            <select value={draft.riskMode || 'risk_pct'} onChange={(e) => onChange('riskMode', e.target.value)} className="value-input">
+                                <option value="risk_pct">Risk %</option>
+                                <option value="fixed_lot">Fixed Lot</option>
+                                <option value="multiplier">Multiplier</option>
+                                <option value="ratio_balance">Balance Ratio</option>
+                            </select>
+                        </div>
+                        <div className="config-field">
+                            <span>Risk %</span>
+                            <input type="number" step="0.01" value={draft.riskPct ?? 1} onChange={(e) => onChange('riskPct', e.target.value)} className="value-input" />
+                        </div>
+                        <div className="config-field">
+                            <span>Fixed Lot</span>
+                            <input type="number" step="0.01" value={draft.fixedLot ?? 0} onChange={(e) => onChange('fixedLot', e.target.value)} className="value-input" />
+                        </div>
+                        <div className="config-field">
+                            <span>Multiplier</span>
+                            <input type="number" step="0.01" value={draft.multiplier ?? 1} onChange={(e) => onChange('multiplier', e.target.value)} className="value-input" />
+                        </div>
+                        <div className="config-field">
+                            <span>Symbol Map JSON</span>
+                            <textarea value={draft.symbolMapText || '{}'} onChange={(e) => onChange('symbolMapText', e.target.value)} className="value-input" rows={3} placeholder='{"XAUUSD":"XAUUSD.a"}' />
+                        </div>
+                        <div className="config-field">
+                            <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                <input type="checkbox" checked={Boolean(draft.syncSl)} onChange={(e) => onChange('syncSl', e.target.checked)} />
+                                <span>Sync SL</span>
+                            </label>
+                        </div>
+                        <div className="config-field">
+                            <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                <input type="checkbox" checked={Boolean(draft.syncTp)} onChange={(e) => onChange('syncTp', e.target.checked)} />
+                                <span>Sync TP</span>
+                            </label>
+                        </div>
+                        <div className="config-field">
+                            <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                <input type="checkbox" checked={Boolean(draft.syncClose)} onChange={(e) => onChange('syncClose', e.target.checked)} />
+                                <span>Sync Close</span>
+                            </label>
+                        </div>
+                    </>
+                )}
+            </>
+        );
     };
 
     const toggleReveal = (username) => {
@@ -265,7 +396,28 @@ export default function UsersPage() {
         }
 
         setStatusMessage(data.message || 'MT5 account profile created.');
-        setNewAccount({ name: '', login: '', password: '', server: '', terminalPath: '' });
+        setNewAccount({
+            name: '',
+            login: '',
+            password: '',
+            server: '',
+            terminalPath: '',
+            role: 'follower',
+            enabled: true,
+            sourceAccount: '',
+            riskMode: 'risk_pct',
+            riskPct: 1.0,
+            fixedLot: 0,
+            multiplier: 1.0,
+            syncSl: true,
+            syncTp: true,
+            syncClose: true,
+            allowedSymbols: '',
+            magicFilter: '',
+            commentFilter: '',
+            copyManualTrades: true,
+            symbolMapText: '{}',
+        });
         await loadUsers();
     };
 
@@ -286,6 +438,21 @@ export default function UsersPage() {
                 password: draft.password,
                 server: draft.server,
                 terminalPath: draft.terminalPath,
+                role: draft.role,
+                enabled: draft.enabled,
+                sourceAccount: draft.sourceAccount,
+                riskMode: draft.riskMode,
+                riskPct: draft.riskPct,
+                fixedLot: draft.fixedLot,
+                multiplier: draft.multiplier,
+                syncSl: draft.syncSl,
+                syncTp: draft.syncTp,
+                syncClose: draft.syncClose,
+                allowedSymbols: draft.allowedSymbols,
+                magicFilter: draft.magicFilter,
+                commentFilter: draft.commentFilter,
+                copyManualTrades: draft.copyManualTrades,
+                symbolMapText: draft.symbolMapText,
             }),
         });
         const data = await res.json();
@@ -422,59 +589,81 @@ export default function UsersPage() {
                                 placeholder="Path to terminal"
                             />
                         </div>
+                        {renderAccountRoleFields(newAccount, (key, value) => setNewAccount((prev) => ({ ...prev, [key]: value })), newAccount.name)}
                         <button className="btn-gold users-create-btn" onClick={createAccountProfile}>Create MT5 Account</button>
                     </section>
 
                     <section className="users-table accounts-table">
-                        <div className="table-row table-header accounts-table-header">
-                            <span>Name</span>
-                            <span>Login</span>
-                            <span>Password</span>
-                            <span>Server</span>
-                            <span>Terminal Path</span>
-                            <span>Actions</span>
-                        </div>
                         {accounts.length > 0 ? (
                             accounts.map((account) => {
                                 const draft = accountDrafts[account.name] || emptyAccountDraft(account);
                                 const isRevealed = Boolean(accountRevealed[account.name]);
                                 return (
-                                    <div className="table-row accounts-row" key={account.name}>
-                                        <input
-                                            value={draft.name}
-                                            onChange={(e) => updateAccountDraft(account.name, 'name', e.target.value)}
-                                            className="value-input"
-                                        />
-                                        <input
-                                            value={draft.login}
-                                            onChange={(e) => updateAccountDraft(account.name, 'login', e.target.value)}
-                                            className="value-input"
-                                        />
-                                        <div className="users-password-cell">
-                                            <input
-                                                type={isRevealed ? 'text' : 'password'}
-                                                value={draft.password}
-                                                onChange={(e) => updateAccountDraft(account.name, 'password', e.target.value)}
-                                                className="value-input"
-                                                placeholder={draft.hasPassword ? '•••••••• (leave blank to keep)' : 'Set password'}
-                                            />
-                                            <button type="button" className="secret-toggle" onClick={() => toggleAccountReveal(account.name)}>
-                                                {isRevealed ? 'Hide' : 'Show'}
-                                            </button>
+                                    <div className="config-page-card" key={account.name} style={{ marginBottom: '1rem', padding: '1rem' }}>
+                                        <div className="panel-head" style={{ marginBottom: '1rem' }}>
+                                            <div>
+                                                <h3 style={{ marginBottom: '0.25rem' }}>{account.name}</h3>
+                                                <span className="muted">Role: {draft.role || 'follower'}</span>
+                                            </div>
+                                            <div className="users-actions">
+                                                <button className="btn-outline" onClick={() => saveAccountProfile(account.name)}>Save</button>
+                                                <button className="action-btn warning" onClick={() => deleteAccountProfile(account.name)}>Delete</button>
+                                            </div>
                                         </div>
-                                        <input
-                                            value={draft.server}
-                                            onChange={(e) => updateAccountDraft(account.name, 'server', e.target.value)}
-                                            className="value-input"
-                                        />
-                                        <input
-                                            value={draft.terminalPath}
-                                            onChange={(e) => updateAccountDraft(account.name, 'terminalPath', e.target.value)}
-                                            className="value-input"
-                                        />
-                                        <div className="users-actions">
-                                            <button className="btn-outline" onClick={() => saveAccountProfile(account.name)}>Save</button>
-                                            <button className="action-btn warning" onClick={() => deleteAccountProfile(account.name)}>Delete</button>
+                                        <section className="accounts-toolbar" style={{ alignItems: 'start' }}>
+                                            <div className="config-field">
+                                                <span>Account Name</span>
+                                                <input
+                                                    value={draft.name}
+                                                    onChange={(e) => updateAccountDraft(account.name, 'name', e.target.value)}
+                                                    className="value-input"
+                                                />
+                                            </div>
+                                            <div className="config-field">
+                                                <span>Login</span>
+                                                <input
+                                                    value={draft.login}
+                                                    onChange={(e) => updateAccountDraft(account.name, 'login', e.target.value)}
+                                                    className="value-input"
+                                                />
+                                            </div>
+                                            <div className="config-field">
+                                                <span>Password</span>
+                                                <div className="users-password-cell">
+                                                    <input
+                                                        type={isRevealed ? 'text' : 'password'}
+                                                        value={draft.password}
+                                                        onChange={(e) => updateAccountDraft(account.name, 'password', e.target.value)}
+                                                        className="value-input"
+                                                        placeholder={draft.hasPassword ? '•••••••• (leave blank to keep)' : 'Set password'}
+                                                    />
+                                                    <button type="button" className="secret-toggle" onClick={() => toggleAccountReveal(account.name)}>
+                                                        {isRevealed ? 'Hide' : 'Show'}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div className="config-field">
+                                                <span>Server</span>
+                                                <input
+                                                    value={draft.server}
+                                                    onChange={(e) => updateAccountDraft(account.name, 'server', e.target.value)}
+                                                    className="value-input"
+                                                />
+                                            </div>
+                                            <div className="config-field">
+                                                <span>Terminal Path</span>
+                                                <input
+                                                    value={draft.terminalPath}
+                                                    onChange={(e) => updateAccountDraft(account.name, 'terminalPath', e.target.value)}
+                                                    className="value-input"
+                                                />
+                                            </div>
+                                            {renderAccountRoleFields(draft, (key, value) => updateAccountDraft(account.name, key, value), account.name)}
+                                        </section>
+                                        <div className="muted" style={{ marginTop: '0.5rem' }}>
+                                            {draft.role === 'master'
+                                                ? 'Master profile fields control which trades are eligible for copying.'
+                                                : 'Follower profile fields control sizing and sync behavior for copied trades.'}
                                         </div>
                                     </div>
                                 );
@@ -483,10 +672,6 @@ export default function UsersPage() {
                             <div className="table-row users-empty-row">
                                 <span className="param-name">No MT5 profiles configured</span>
                                 <span className="param-desc">Create your first account profile above.</span>
-                                <span />
-                                <span />
-                                <span />
-                                <span />
                             </div>
                         )}
                     </section>

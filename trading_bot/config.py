@@ -153,6 +153,13 @@ MT5_ACCOUNT_PROFILES = _as_json_dict(os.getenv("MT5_ACCOUNT_PROFILES"))
 MT5_ACCOUNTS = _as_csv_list(os.getenv("MT5_ACCOUNTS") or os.getenv("MT5_ACCOUNT") or os.getenv("MT5_DEFAULT_ACCOUNT"))
 MT5_SYMBOL = os.getenv("MT5_SYMBOL", "BTCUSD")
 MT5_STATE_FILE = os.getenv("MT5_STATE_FILE", "mt5_trading_state.db")
+MT5_COPY_ENABLED = _as_bool(os.getenv("MT5_COPY_ENABLED", "False"), default=False)
+MT5_COPY_MASTER_ACCOUNT = os.getenv("MT5_COPY_MASTER_ACCOUNT", "").strip()
+MT5_COPY_POLL_SECONDS = _as_float(os.getenv("MT5_COPY_POLL_SECONDS"), default=5.0)
+MT5_COPY_SYNC_CLOSE = _as_bool(os.getenv("MT5_COPY_SYNC_CLOSE", "True"), default=True)
+MT5_COPY_SYNC_SLTP = _as_bool(os.getenv("MT5_COPY_SYNC_SLTP", "True"), default=True)
+MT5_COPY_SYNC_PARTIAL = _as_bool(os.getenv("MT5_COPY_SYNC_PARTIAL", "False"), default=False)
+MT5_COPY_MAX_SLIPPAGE = _as_int(os.getenv("MT5_COPY_MAX_SLIPPAGE"), default=MT5_SLIPPAGE)
 
 
 def resolve_mt5_account(
@@ -169,13 +176,15 @@ def resolve_mt5_account(
     if selected_account:
         profile = MT5_ACCOUNT_PROFILES.get(selected_account)
         if isinstance(profile, dict):
-            return {
+            resolved = dict(profile)
+            resolved.update({
                 "account": selected_account,
                 "login": profile.get("login", login),
                 "password": profile.get("password", password),
                 "server": profile.get("server", server),
                 "terminal_path": profile.get("terminal_path", terminal_path),
-            }
+            })
+            return resolved
 
     return {
         "account": selected_account or None,
@@ -210,6 +219,34 @@ def resolve_mt5_accounts(account_names: str | list[str] | None = None) -> list[d
     return [resolve_mt5_account(name) for name in requested]
 
 
+def resolve_mt5_copy_profiles(master_account_name: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    requested_master = (master_account_name or MT5_COPY_MASTER_ACCOUNT or "").strip()
+    accounts = resolve_mt5_accounts()
+
+    if requested_master:
+        master = next((account for account in accounts if str(account.get("account") or "").strip() == requested_master), None)
+        if master is None:
+            raise ValueError(f"MT5 copy master account not found: {requested_master}")
+    else:
+        masters = [account for account in accounts if str(account.get("role") or "").strip().lower() == "master"]
+        if len(masters) != 1:
+            raise ValueError("MT5 copy mode requires exactly one master profile or MT5_COPY_MASTER_ACCOUNT to be set")
+        master = masters[0]
+
+    master_key = str(master.get("account") or "").strip()
+    followers = [
+        account
+        for account in accounts
+        if str(account.get("role") or "").strip().lower() == "follower"
+        and str(account.get("source_account") or "").strip() == master_key
+    ]
+
+    if not followers:
+        raise ValueError(f"MT5 copy master '{master_key}' has no follower profiles")
+
+    return master, followers
+
+
 def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None:
     """Validate runtime args and fail fast for unsafe/invalid settings."""
     if INITIAL_CAPITAL <= 0:
@@ -221,7 +258,7 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
         if stop_pips <= 0:
             raise ValueError("stop-pips must be greater than zero (absolute price distance)")
 
-    if mode in ("mt5", "tv-webhook"):
+    if mode in ("mt5", "tv-webhook", "mt5-copy"):
         if not MT5_ENABLED:
             raise ValueError("MT5 mode requires MT5_ENABLED=True")
         resolved_accounts = resolve_mt5_accounts()
@@ -236,6 +273,9 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
             raise ValueError("order-pct must be in (0, 1], where 0.01 means 1%")
         if stop_pips <= 0:
             raise ValueError("stop-pips must be greater than zero (absolute price distance)")
+
+    if mode == "mt5-copy":
+        resolve_mt5_copy_profiles()
 
     if MAX_DAILY_LOSS_USDT < 0:
         raise ValueError("MAX_DAILY_LOSS_USDT must be >= 0")
@@ -291,6 +331,10 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
         raise ValueError("TV_WEBHOOK_ASYNC_WORKERS must be > 0")
     if TV_WEBHOOK_ASYNC_QUEUE_SIZE <= 0:
         raise ValueError("TV_WEBHOOK_ASYNC_QUEUE_SIZE must be > 0")
+    if MT5_COPY_POLL_SECONDS <= 0:
+        raise ValueError("MT5_COPY_POLL_SECONDS must be > 0")
+    if MT5_COPY_MAX_SLIPPAGE < 0:
+        raise ValueError("MT5_COPY_MAX_SLIPPAGE must be >= 0")
 
     if mode == "paper" and not BINANCE_TESTNET and not ALLOW_LIVE_TRADING:
         raise ValueError(
@@ -390,6 +434,13 @@ def build_runtime_config_snapshot(args: Any) -> dict[str, str]:
         "MT5_ACCOUNTS": _as_text(MT5_ACCOUNTS),
         "MT5_SYMBOL": _as_text(getattr(args, "symbol", MT5_SYMBOL)),
         "MT5_STATE_FILE": _as_text(getattr(args, "state_file", MT5_STATE_FILE)),
+        "MT5_COPY_ENABLED": _as_text(MT5_COPY_ENABLED),
+        "MT5_COPY_MASTER_ACCOUNT": _as_text(getattr(args, "mt5_copy_master_account", MT5_COPY_MASTER_ACCOUNT)),
+        "MT5_COPY_POLL_SECONDS": _as_text(getattr(args, "mt5_copy_poll_seconds", MT5_COPY_POLL_SECONDS)),
+        "MT5_COPY_SYNC_CLOSE": _as_text(getattr(args, "mt5_copy_sync_close", MT5_COPY_SYNC_CLOSE)),
+        "MT5_COPY_SYNC_SLTP": _as_text(getattr(args, "mt5_copy_sync_sltp", MT5_COPY_SYNC_SLTP)),
+        "MT5_COPY_SYNC_PARTIAL": _as_text(getattr(args, "mt5_copy_sync_partial", MT5_COPY_SYNC_PARTIAL)),
+        "MT5_COPY_MAX_SLIPPAGE": _as_text(getattr(args, "mt5_copy_max_slippage", MT5_COPY_MAX_SLIPPAGE)),
     }
     return snapshot
 

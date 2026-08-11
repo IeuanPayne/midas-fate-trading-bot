@@ -536,3 +536,70 @@ def test_bot_main_tv_webhook_passes_multi_account_connector_specs(monkeypatch):
     assert isinstance(specs, list)
     assert len(specs) == 2
     assert {spec["account_key"] for spec in specs} == {"demo-1", "demo-2"}
+
+
+def test_bot_main_tv_webhook_routes_only_to_master_when_copy_enabled(monkeypatch):
+    args = [
+        "trading_bot.bot",
+        "--mode",
+        "tv-webhook",
+        "--tv-secret",
+        "test-secret",
+        "--mt5-copy-enabled",
+        "--mt5-copy-master-account",
+        "master",
+    ]
+    monkeypatch.setattr("sys.argv", args)
+
+    monkeypatch.setattr("trading_bot.bot.validate_runtime_args", lambda mode, order_pct, stop_pips: None)
+    monkeypatch.setattr(
+        "trading_bot.bot.config.resolve_mt5_copy_profiles",
+        lambda master_account_name=None: (
+            {"account": "master", "login": "111", "password": "m", "server": "demo", "terminal_path": None, "role": "master"},
+            [
+                {"account": "follower-a", "login": "222", "password": "a", "server": "demo", "terminal_path": None, "role": "follower", "source_account": "master"},
+                {"account": "follower-b", "login": "333", "password": "b", "server": "demo", "terminal_path": None, "role": "follower", "source_account": "master"},
+            ],
+        ),
+    )
+
+    captured: dict[str, object] = {}
+
+    def fake_start_server(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr("trading_bot.bot.start_tradingview_webhook_server", fake_start_server)
+    main()
+
+    specs = captured.get("connector_specs")
+    assert isinstance(specs, list)
+    assert len(specs) == 1
+    assert specs[0]["account_key"] == "master"
+
+
+def test_bot_main_calls_mt5_copy_mode(monkeypatch):
+    args = [
+        "trading_bot.bot",
+        "--mode",
+        "mt5-copy",
+        "--mt5-copy-enabled",
+        "--mt5-copy-master-account",
+        "master",
+        "--mt5-copy-poll-seconds",
+        "2.5",
+    ]
+    monkeypatch.setattr("sys.argv", args)
+    monkeypatch.setattr("trading_bot.bot.validate_runtime_args", lambda mode, order_pct, stop_pips: None)
+
+    captured: dict[str, object] = {}
+
+    def fake_run_mt5_copy_service(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr("trading_bot.bot.run_mt5_copy_service", fake_run_mt5_copy_service)
+    main()
+
+    assert captured["master_account_name"] == "master"
+    assert captured["poll_seconds"] == 2.5
+    assert captured["sync_sltp"] is True
+    assert captured["sync_close"] is True
