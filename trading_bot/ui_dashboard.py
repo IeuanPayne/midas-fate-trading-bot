@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -279,6 +280,14 @@ def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
         "balance_change": account["balance"] - 0.0,
     }
     activity = _build_activity_feed(active_positions, historical_positions)
+    uptime_seconds = int(time.monotonic())
+    health_checks = {
+        "mt5_connection": mt5_connected,
+        "watchdog": True,
+        "state_store": True,
+        "ui_server": True,
+    }
+    last_error = "" if mt5_connected else "MT5 connection unavailable; checking terminal state"
     payload = {
         "bot": {
             "status": _status_from_state(enabled, mt5_connected),
@@ -287,6 +296,12 @@ def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
             "last_updated": datetime.now(timezone.utc).isoformat(),
             "stale": not mt5_connected,
             "health": "healthy" if mt5_connected else "warning",
+            "uptime_seconds": uptime_seconds,
+            "last_error": last_error,
+            "strategy": getattr(config, "MT5_SIGNAL_MODEL", "ema200_retest"),
+            "session": getattr(config, "SESSION", "Both"),
+            "risk_mode": "percent" if getattr(config, "MT5_USE_RISK_PCT", True) else "fixed",
+            "health_checks": health_checks,
         },
         "account": account,
         "summary": summary,

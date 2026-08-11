@@ -264,12 +264,39 @@ h2 {
     gap: 12px;
 }
 
-.summary-box {
+.summary-box,
+.health-box {
     display: grid;
     gap: 8px;
     padding: 12px;
     background: rgba(255, 255, 255, 0.02);
     border-radius: 12px;
+}
+
+.health-panel {
+    padding-bottom: 16px;
+}
+
+.health-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(140px, 1fr));
+    gap: 12px;
+}
+
+.warning-box {
+    border: 1px solid rgba(255, 200, 87, 0.2);
+}
+
+.status-positive {
+    background: rgba(126, 240, 191, 0.1);
+    border-color: rgba(126, 240, 191, 0.25);
+    color: var(--accent);
+}
+
+.status-warning {
+    background: rgba(255, 200, 87, 0.12);
+    border-color: rgba(255, 200, 87, 0.25);
+    color: var(--warning);
 }
 
 .table-header {

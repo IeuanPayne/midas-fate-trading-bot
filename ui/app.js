@@ -93,6 +93,7 @@ function renderDashboard(data) {
     const activePositions = Array.isArray(data.active_positions) ? data.active_positions : [];
     const historicalPositions = Array.isArray(data.historical_positions) ? data.historical_positions : [];
     const activity = Array.isArray(data.activity) ? data.activity : [];
+    const healthChecks = bot.health_checks || {};
 
     const statusText = bot.status || 'unknown';
     const statusMap = {
@@ -101,6 +102,8 @@ function renderDashboard(data) {
         disabled: { label: 'Disabled', className: 'status-dot offline' },
     };
     const chosen = statusMap[statusText] || { label: 'Unknown', className: 'status-dot warning' };
+    const healthLabel = bot.health === 'healthy' ? 'Healthy' : 'Warning';
+    const healthClass = bot.health === 'healthy' ? 'status-positive' : 'status-warning';
 
     document.getElementById('botStatus').textContent = chosen.label;
     document.getElementById('statusDot').className = chosen.className;
@@ -108,6 +111,14 @@ function renderDashboard(data) {
     document.getElementById('botMode').textContent = bot.mode || 'n/a';
     document.getElementById('botConnected').textContent = bot.connected ? 'Yes' : 'No';
     document.getElementById('botUpdated').textContent = formatDate(bot.last_updated);
+    document.getElementById('systemHealthStatus').textContent = healthLabel;
+    document.getElementById('systemHealthStatus').className = `table-count ${healthClass}`;
+    document.getElementById('uptimeValue').textContent = `${Math.max(0, Number(bot.uptime_seconds || 0))}s`;
+    document.getElementById('strategyValue').textContent = bot.strategy || 'n/a';
+    document.getElementById('sessionValue').textContent = bot.session || 'n/a';
+    document.getElementById('lastErrorValue').textContent = bot.last_error || 'No issues';
+    document.getElementById('riskModeValue').textContent = bot.risk_mode || 'n/a';
+    document.getElementById('mt5WatchValue').textContent = healthChecks.mt5_connection ? 'Online' : 'Offline';
 
     document.getElementById('accountBalance').textContent = formatCurrency(account.balance || 0);
     document.getElementById('accountId').textContent = account.account_id || 'default';
