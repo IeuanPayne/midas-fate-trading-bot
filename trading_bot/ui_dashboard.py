@@ -265,7 +265,7 @@ def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
     if account_info is not None:
         account["balance"] = _safe_float(getattr(account_info, "balance", 0.0) or 0.0)
         account["equity"] = _safe_float(getattr(account_info, "equity", 0.0) or 0.0)
-        account["currency"] = str(getattr(account_info, "currency", "USD") or "USD").upper()
+        account["currency"] = "USD"
         account["login"] = _mask_identifier(getattr(account_info, "login", config.MT5_LOGIN or "") or config.MT5_LOGIN or "")
         account["server"] = _mask_identifier(getattr(account_info, "server", config.MT5_SERVER or "") or config.MT5_SERVER or "")
 

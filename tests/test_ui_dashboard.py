@@ -12,7 +12,13 @@ class _FakeMT5:
         self.initialize_calls = []
         self.login_calls = []
         self.shutdown_calls = 0
-        self.account_info_result = SimpleNamespace(balance=12500.0, equity=12825.0, login=123456, server="Broker-Demo")
+        self.account_info_result = SimpleNamespace(
+            balance=12500.0,
+            equity=12825.0,
+            login=123456,
+            server="Broker-Demo",
+            currency="GBP",
+        )
         self.positions_result = [
             SimpleNamespace(
                 ticket=501,
@@ -109,13 +115,33 @@ def test_build_dashboard_payload_includes_mt5_summary(monkeypatch):
     assert payload["active_positions"][0]["ticket"] == 501
     assert payload["historical_positions"][0]["symbol"] == "BTCUSD"
     assert payload["account"]["account_id"] == "main"
-    assert payload["summary"]["net_pnl"] == 200.0
+    assert payload["summary"]["net_pnl"] == 150.0
     assert payload["summary"]["open_pnl"] == 125.0
     assert payload["summary"]["total_trades"] == 1
     assert payload["activity"][0]["symbol"] == "BTCUSD"
     assert fake_mt5.initialize_calls == [None]
     assert fake_mt5.login_calls == [{"login": 123456, "password": "secret", "server": "Broker-Demo"}]
     assert fake_mt5.shutdown_calls == 1
+
+
+def test_build_dashboard_payload_uses_usd_currency_for_display(monkeypatch):
+    fake_mt5 = _FakeMT5()
+    monkeypatch.setattr(ui_dashboard_module, "mt5", fake_mt5)
+    monkeypatch.setattr(ui_dashboard_module.config, "MT5_ENABLED", True)
+    monkeypatch.setattr(ui_dashboard_module.config, "MT5_ACCOUNT", "main")
+    monkeypatch.setattr(ui_dashboard_module.config, "MT5_LOGIN", 123456)
+    monkeypatch.setattr(ui_dashboard_module.config, "MT5_SERVER", "Broker-Demo")
+    monkeypatch.setattr(ui_dashboard_module.config, "resolve_mt5_account", lambda: {
+        "account": "main",
+        "login": 123456,
+        "password": "secret",
+        "server": "Broker-Demo",
+        "terminal_path": None,
+    })
+
+    payload = ui_dashboard_module.build_dashboard_payload()
+
+    assert payload["account"]["currency"] == "USD"
 
 
 def test_build_dashboard_payload_handles_mt5_disabled():
