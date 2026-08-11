@@ -608,6 +608,105 @@ def _run_position_management_pass(
     return managed_count
 
 
+def _reconcile_tracked_positions_from_mt5(
+    *,
+    settings: WebhookTradeSettings,
+    connector_specs: list[dict[str, Any]] | None,
+    allowed_symbols: list[str] | None,
+    allowed_timeframes: list[str] | None,
+) -> int:
+    if _effective_position_policy(settings) == "allow_multiple":
+        return 0
+
+    specs = list(connector_specs or [])
+    if not specs:
+        return 0
+
+    configured_symbols = [str(symbol).strip().upper() for symbol in (allowed_symbols or []) if str(symbol).strip()]
+    if not configured_symbols:
+        configured_symbols = sorted(list((settings.symbol_overrides or {}).keys()))
+    if not configured_symbols:
+        return 0
+
+    configured_timeframes = [
+        str(timeframe).strip().lower() for timeframe in (allowed_timeframes or []) if str(timeframe).strip()
+    ]
+    if not configured_timeframes:
+        configured_timeframes = [str(settings.management_interval or "15m").lower()]
+
+    state_store = TradingStateStore(settings.state_file)
+    existing_positions = state_store.load().get("positions") or {}
+    existing_keys = set(existing_positions.keys())
+    position_policy = _effective_position_policy(settings)
+    reconciled_count = 0
+
+    for connector_spec in specs:
+        account_key = str(connector_spec.get("account_key") or "").strip() or None
+        factory = connector_spec.get("factory")
+        if not callable(factory):
+            continue
+
+        connector = factory()
+        connector.connect()
+        try:
+            for alert_symbol in configured_symbols:
+                effective = _resolve_symbol_settings(settings, alert_symbol)
+                broker_symbol = str(effective.get("broker_symbol") or alert_symbol).upper()
+
+                if position_policy == "single_global":
+                    timeframe_candidates = [str(settings.management_interval or "15m").lower()]
+                else:
+                    timeframe_candidates = configured_timeframes
+
+                for timeframe in timeframe_candidates:
+                    magic = None
+                    if position_policy == "single_timeframe":
+                        magic = _effective_magic_for_interval(timeframe, settings)
+
+                    position = connector.get_net_position(broker_symbol, magic=magic)
+                    if position is None:
+                        continue
+
+                    state_position_key = _build_position_key(broker_symbol, timeframe, position_policy)
+                    scoped_position_key = _scope_key_for_account(state_position_key, account_key)
+                    if scoped_position_key in existing_keys:
+                        continue
+
+                    position_side = str(getattr(position, "side", "")).upper() or "BUY"
+                    position_qty = _safe_float(getattr(position, "volume", 0.0), 0.0)
+                    position_entry = _safe_float(getattr(position, "price_open", 0.0), 0.0)
+                    position_sl = _safe_float(getattr(position, "sl", 0.0), 0.0)
+                    position_tp = _safe_float(getattr(position, "tp", 0.0), 0.0)
+                    resolved_magic = int(getattr(position, "magic", 0) or _effective_magic_for_interval(timeframe, settings))
+
+                    state_store.set_position(
+                        scoped_position_key,
+                        {
+                            "symbol": broker_symbol,
+                            "alert_symbol": alert_symbol,
+                            "broker_symbol": broker_symbol,
+                            "position_key": state_position_key,
+                            "account_key": account_key,
+                            "side": position_side,
+                            "qty": position_qty,
+                            "entry_price": position_entry,
+                            "sl": position_sl,
+                            "tp": position_tp,
+                            "timeframe": timeframe,
+                            "magic": resolved_magic,
+                            "updated_at": _utc_now_iso(),
+                            "source": "mt5_reconciled_startup",
+                            "effective_settings": effective,
+                        },
+                    )
+                    existing_keys.add(scoped_position_key)
+                    reconciled_count += 1
+        finally:
+            connector.shutdown()
+
+    return reconciled_count
+
+
 def start_tradingview_webhook_server(
     host: str,
     port: int,
@@ -645,6 +744,15 @@ def start_tradingview_webhook_server(
             {"account_key": f"account_{idx}", "factory": factory}
             for idx, factory in enumerate(effective_connector_factories, start=1)
         ]
+
+    reconciled_count = _reconcile_tracked_positions_from_mt5(
+        settings=effective_settings,
+        connector_specs=effective_connector_specs,
+        allowed_symbols=allowed_symbols,
+        allowed_timeframes=allowed_timeframes,
+    )
+    if reconciled_count > 0:
+        logger.info("TVWebhook startup reconciliation complete: reconciled_positions={}", reconciled_count)
 
     def _log_error(
         *,

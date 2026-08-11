@@ -20,6 +20,7 @@ from trading_bot.tradingview_webhook import (
     _is_source_ip_allowed,
     _normalize_side,
     _parse_allowed_source_ips,
+    _reconcile_tracked_positions_from_mt5,
     _run_position_management_pass,
     _should_suppress_probe_log,
     process_tradingview_signal,
@@ -955,3 +956,53 @@ def test_start_webhook_server_async_ack_processes_in_background(monkeypatch, tmp
     server.shutdown()
     server.server_close()
     server_thread.join(timeout=2)
+
+
+def test_reconcile_tracked_positions_from_mt5_seeds_open_position(tmp_path):
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.position_policy = "single_timeframe"
+    timeframe = "5m"
+    expected_magic = _effective_magic_for_interval(timeframe, settings)
+
+    class _ReconConnector(_FakeConnector):
+        def __init__(self):
+            super().__init__()
+            self.position = _FakePosition(
+                side="BUY",
+                volume=0.03,
+                price_open=1.63787,
+                sl=1.63087,
+                tp=1.64487,
+                magic=expected_magic,
+            )
+
+        def get_net_position(self, symbol: str, magic: int | None = None):
+            self.net_position_magic_calls.append(magic)
+            if symbol == "EURAUD" and magic == expected_magic:
+                return self.position
+            return None
+
+    connector = _ReconConnector()
+    reconciled = _reconcile_tracked_positions_from_mt5(
+        settings=settings,
+        connector_specs=[{"account_key": "main", "factory": lambda: connector}],
+        allowed_symbols=["EURAUD"],
+        allowed_timeframes=[timeframe],
+    )
+
+    assert reconciled == 1
+    store = TradingStateStore(settings.state_file)
+    tracked = store.get_position("main|EURAUD:5m")
+    assert tracked is not None
+    assert tracked["source"] == "mt5_reconciled_startup"
+    assert tracked["side"] == "BUY"
+    assert tracked["qty"] == 0.03
+
+    # Re-running should be idempotent and avoid duplicate inserts.
+    reconciled_again = _reconcile_tracked_positions_from_mt5(
+        settings=settings,
+        connector_specs=[{"account_key": "main", "factory": lambda: connector}],
+        allowed_symbols=["EURAUD"],
+        allowed_timeframes=[timeframe],
+    )
+    assert reconciled_again == 0
