@@ -31,6 +31,11 @@ from trading_bot.tradingview_webhook import (
 @dataclass
 class _FakePosition:
     side: str
+    volume: float = 0.01
+    price_open: float = 100.0
+    sl: float = 93.0
+    tp: float = 107.0
+    magic: int = 20260644
 
 
 class _FakeConnector:
@@ -217,6 +222,12 @@ def test_process_tradingview_signal_skips_when_position_open(tmp_path):
     assert result["status"] == "skipped"
     assert result["reason"] == "position_open"
     assert len(connector.orders) == 0
+
+    store = TradingStateStore(str(tmp_path / "tv_state.db"))
+    position = store.get_position("XAUUSD")
+    assert position is not None
+    assert position["source"] == "mt5_detected"
+    assert position["side"] == "BUY"
 
 
 def test_process_tradingview_signal_allows_entry_when_position_open_if_enabled(tmp_path):

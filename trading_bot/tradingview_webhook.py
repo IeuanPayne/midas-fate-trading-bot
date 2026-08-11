@@ -333,6 +333,35 @@ def process_tradingview_signal(
         position = connector.get_net_position(broker_symbol, magic=signal_magic)
 
     if position is not None and position_policy != "allow_multiple":
+        existing_side = str(getattr(position, "side", side)).upper() or side
+        existing_qty = _safe_float(getattr(position, "volume", 0.0), 0.0)
+        existing_entry = _safe_float(getattr(position, "price_open", 0.0), 0.0)
+        existing_sl = _safe_float(getattr(position, "sl", 0.0), 0.0)
+        existing_tp = _safe_float(getattr(position, "tp", 0.0), 0.0)
+        existing_magic = int(getattr(position, "magic", signal_magic) or signal_magic)
+
+        state_store.set_position(
+            scoped_position_key,
+            {
+                "symbol": broker_symbol,
+                "alert_symbol": symbol,
+                "broker_symbol": broker_symbol,
+                "position_key": state_position_key,
+                "account_key": account_key,
+                "side": existing_side,
+                "qty": existing_qty,
+                "entry_price": existing_entry,
+                "sl": existing_sl,
+                "tp": existing_tp,
+                "timeframe": timeframe,
+                "magic": existing_magic,
+                "updated_at": signal["timestamp"],
+                "source": "mt5_detected",
+                "signal_id": signal["signal_id"],
+                "effective_settings": effective,
+            },
+        )
+
         logger.info(
             "TVWebhook signal skipped: reason=position_open symbol={} broker_symbol={} timeframe={} side={} signal_id={} account_key={} position_policy={} magic={}",
             symbol,
@@ -632,6 +661,8 @@ def start_tradingview_webhook_server(
 
     def _management_loop() -> None:
         poll_seconds = max(1.0, effective_settings.management_poll_seconds)
+        summary_interval_seconds = 60.0
+        last_summary_at = 0.0
         while True:
             try:
                 managed_count = _run_position_management_pass(
@@ -641,6 +672,17 @@ def start_tradingview_webhook_server(
                 )
                 if managed_count > 0:
                     logger.debug("TVWebhook manager pass complete: managed_positions={}", managed_count)
+
+                now = time.time()
+                if (now - last_summary_at) >= summary_interval_seconds:
+                    tracked_positions = state_store.load().get("positions") or {}
+                    logger.info(
+                        "TVWebhook tracked positions summary: tracked_positions={} managed_in_pass={} keys={}",
+                        len(tracked_positions),
+                        managed_count,
+                        sorted(list(tracked_positions.keys())),
+                    )
+                    last_summary_at = now
             except Exception as exc:
                 logger.warning("TVWebhook manager loop failed: {}", exc)
                 _log_error(
