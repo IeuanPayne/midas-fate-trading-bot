@@ -319,6 +319,9 @@ When `MT5_ACCOUNTS` is set, both `mt5` mode and `tv-webhook` mode will fan out a
 | `TV_WEBHOOK_PORT` | `8080` | Listener port |
 | `TV_WEBHOOK_PATH` | `/tradingview/webhook` | Route path |
 | `TV_WEBHOOK_SECRET` | empty | Required in webhook mode |
+| `TV_WEBHOOK_ASYNC_ACK` | `True` | Return HTTP 200 immediately, process signal in background |
+| `TV_WEBHOOK_ASYNC_WORKERS` | `2` | Background workers when async ACK is enabled |
+| `TV_WEBHOOK_ASYNC_QUEUE_SIZE` | `500` | Max queued webhook signals before backpressure |
 | `TV_ALLOWED_SYMBOLS` | empty list | CSV allowlist |
 | `TV_ALLOWED_TIMEFRAMES` | empty list | CSV allowlist |
 | `TV_ALLOWED_SOURCE_IPS` | empty list | CSV IP/CIDR allowlist |
