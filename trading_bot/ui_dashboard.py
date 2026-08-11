@@ -26,6 +26,16 @@ def _safe_int(value: Any, default: int = 0) -> int:
         return default
 
 
+def _safe_login(value: Any) -> int | None:
+    try:
+        text = str(value).strip()
+        if not text:
+            return None
+        return int(text)
+    except (TypeError, ValueError):
+        return None
+
+
 def _symbol_name(value: Any) -> str:
     symbol = str(value or "").strip().upper()
     return symbol
@@ -37,6 +47,37 @@ def _status_from_state(enabled: bool, mt5_connected: bool) -> str:
     if mt5_connected:
         return "running"
     return "warning"
+
+
+def _start_mt5_dashboard_session(enabled: bool) -> tuple[bool, dict[str, Any]]:
+    resolved = config.resolve_mt5_account()
+    if not enabled or mt5 is None:
+        return False, resolved
+
+    try:
+        terminal_path = str(resolved.get("terminal_path") or "").strip()
+        if hasattr(mt5, "initialize"):
+            initialized = mt5.initialize(path=terminal_path) if terminal_path else mt5.initialize()
+            if not initialized:
+                return False, resolved
+
+        login_value = _safe_login(resolved.get("login"))
+        password = resolved.get("password")
+        server = str(resolved.get("server") or "").strip()
+        if login_value is not None and password is not None and server and hasattr(mt5, "login"):
+            if not mt5.login(login_value, password=str(password), server=server):
+                if hasattr(mt5, "shutdown"):
+                    mt5.shutdown()
+                return False, resolved
+
+        return True, resolved
+    except Exception:
+        try:
+            if hasattr(mt5, "shutdown"):
+                mt5.shutdown()
+        except Exception:
+            pass
+        return False, resolved
 
 
 def _normalize_active_position(position: Any) -> dict[str, Any]:
@@ -161,19 +202,30 @@ def _collect_historical_positions(limit_days: int = 30) -> list[dict[str, Any]]:
 
 def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
     enabled = bool(config.MT5_ENABLED if mt5_enabled is None else mt5_enabled)
-    mt5_connected = mt5 is not None and enabled
-
+    mt5_connected, resolved_account = _start_mt5_dashboard_session(enabled)
     account_info = None
+    active_positions: list[dict[str, Any]] = []
+    historical_positions: list[dict[str, Any]] = []
     if mt5_connected:
         try:
             account_info = mt5.account_info() if hasattr(mt5, "account_info") else None
+            active_positions = _collect_active_positions()
+            historical_positions = _collect_historical_positions()
         except Exception:
             account_info = None
+            active_positions = []
+            historical_positions = []
+        finally:
+            try:
+                if hasattr(mt5, "shutdown"):
+                    mt5.shutdown()
+            except Exception:
+                pass
 
     account = {
-        "account_id": str(config.MT5_ACCOUNT or config.MT5_DEFAULT_ACCOUNT or "default").strip() or "default",
-        "login": str(config.MT5_LOGIN or "").strip(),
-        "server": str(config.MT5_SERVER or "").strip(),
+        "account_id": str(resolved_account.get("account") or config.MT5_ACCOUNT or config.MT5_DEFAULT_ACCOUNT or "default").strip() or "default",
+        "login": str(resolved_account.get("login") or config.MT5_LOGIN or "").strip(),
+        "server": str(resolved_account.get("server") or config.MT5_SERVER or "").strip(),
         "balance": 0.0,
         "equity": 0.0,
         "currency": "USD",
@@ -194,8 +246,8 @@ def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
             "last_updated": datetime.now(timezone.utc).isoformat(),
         },
         "account": account,
-        "active_positions": _collect_active_positions(),
-        "historical_positions": _collect_historical_positions(),
+        "active_positions": active_positions,
+        "historical_positions": historical_positions,
     }
     return payload
 

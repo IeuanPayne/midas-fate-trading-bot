@@ -9,6 +9,9 @@ class _FakeMT5:
     def __init__(self):
         self.POSITION_TYPE_BUY = 0
         self.POSITION_TYPE_SELL = 1
+        self.initialize_calls = []
+        self.login_calls = []
+        self.shutdown_calls = 0
         self.account_info_result = SimpleNamespace(balance=12500.0, equity=12825.0, login=123456, server="Broker-Demo")
         self.positions_result = [
             SimpleNamespace(
@@ -60,6 +63,17 @@ class _FakeMT5:
     def account_info(self):
         return self.account_info_result
 
+    def initialize(self, path=None):
+        self.initialize_calls.append(path)
+        return True
+
+    def login(self, login, password, server):
+        self.login_calls.append({"login": login, "password": password, "server": server})
+        return True
+
+    def shutdown(self):
+        self.shutdown_calls += 1
+
     def positions_get(self, symbol=None):
         return self.positions_result
 
@@ -74,15 +88,26 @@ def test_build_dashboard_payload_includes_mt5_summary(monkeypatch):
     monkeypatch.setattr(ui_dashboard_module.config, "MT5_ACCOUNT", "main")
     monkeypatch.setattr(ui_dashboard_module.config, "MT5_LOGIN", 123456)
     monkeypatch.setattr(ui_dashboard_module.config, "MT5_SERVER", "Broker-Demo")
+    monkeypatch.setattr(ui_dashboard_module.config, "resolve_mt5_account", lambda: {
+        "account": "main",
+        "login": 123456,
+        "password": "secret",
+        "server": "Broker-Demo",
+        "terminal_path": None,
+    })
 
     payload = ui_dashboard_module.build_dashboard_payload()
 
     assert payload["bot"]["status"] == "running"
+    assert payload["bot"]["connected"] is True
     assert payload["account"]["balance"] == 12500.0
     assert payload["account"]["equity"] == 12825.0
     assert payload["active_positions"][0]["ticket"] == 501
     assert payload["historical_positions"][0]["symbol"] == "BTCUSD"
     assert payload["account"]["account_id"] == "main"
+    assert fake_mt5.initialize_calls == [None]
+    assert fake_mt5.login_calls == [{"login": 123456, "password": "secret", "server": "Broker-Demo"}]
+    assert fake_mt5.shutdown_calls == 1
 
 
 def test_build_dashboard_payload_handles_mt5_disabled():
@@ -92,3 +117,26 @@ def test_build_dashboard_payload_handles_mt5_disabled():
     assert payload["account"]["balance"] == 0.0
     assert payload["active_positions"] == []
     assert payload["historical_positions"] == []
+
+
+def test_build_dashboard_payload_uses_named_profile_for_login(monkeypatch):
+    fake_mt5 = _FakeMT5()
+    monkeypatch.setattr(ui_dashboard_module, "mt5", fake_mt5)
+    monkeypatch.setattr(ui_dashboard_module.config, "MT5_ENABLED", True)
+    monkeypatch.setattr(ui_dashboard_module.config, "MT5_ACCOUNT", "swing")
+    monkeypatch.setattr(ui_dashboard_module.config, "MT5_DEFAULT_ACCOUNT", "fallback")
+    monkeypatch.setattr(ui_dashboard_module.config, "MT5_LOGIN", "111111")
+    monkeypatch.setattr(ui_dashboard_module.config, "MT5_SERVER", "Wrong-Server")
+    monkeypatch.setattr(ui_dashboard_module.config, "resolve_mt5_account", lambda: {
+        "account": "swing",
+        "login": "654321",
+        "password": "profile-secret",
+        "server": "Profile-Server",
+        "terminal_path": "C:/MT5/terminal64.exe",
+    })
+
+    payload = ui_dashboard_module.build_dashboard_payload()
+
+    assert payload["account"]["account_id"] == "swing"
+    assert fake_mt5.initialize_calls == ["C:/MT5/terminal64.exe"]
+    assert fake_mt5.login_calls == [{"login": 654321, "password": "profile-secret", "server": "Profile-Server"}]
