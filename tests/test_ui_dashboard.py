@@ -102,6 +102,10 @@ def test_build_dashboard_payload_includes_mt5_summary(monkeypatch):
     assert payload["bot"]["connected"] is True
     assert payload["account"]["balance"] == 12500.0
     assert payload["account"]["equity"] == 12825.0
+    assert payload["account"]["login"] != "123456"
+    assert payload["account"]["server"] != "Broker-Demo"
+    assert payload["account"]["login"] == "12***56"
+    assert payload["account"]["server"] == "Br***mo"
     assert payload["active_positions"][0]["ticket"] == 501
     assert payload["historical_positions"][0]["symbol"] == "BTCUSD"
     assert payload["account"]["account_id"] == "main"

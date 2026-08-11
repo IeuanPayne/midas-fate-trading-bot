@@ -36,6 +36,15 @@ def _safe_login(value: Any) -> int | None:
         return None
 
 
+def _mask_identifier(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if len(text) <= 4:
+        return "***"
+    return f"{text[:2]}***{text[-2:]}"
+
+
 def _symbol_name(value: Any) -> str:
     symbol = str(value or "").strip().upper()
     return symbol
@@ -224,8 +233,8 @@ def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
 
     account = {
         "account_id": str(resolved_account.get("account") or config.MT5_ACCOUNT or config.MT5_DEFAULT_ACCOUNT or "default").strip() or "default",
-        "login": str(resolved_account.get("login") or config.MT5_LOGIN or "").strip(),
-        "server": str(resolved_account.get("server") or config.MT5_SERVER or "").strip(),
+        "login": _mask_identifier(resolved_account.get("login") or config.MT5_LOGIN or ""),
+        "server": _mask_identifier(resolved_account.get("server") or config.MT5_SERVER or ""),
         "balance": 0.0,
         "equity": 0.0,
         "currency": "USD",
@@ -235,8 +244,8 @@ def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
         account["balance"] = _safe_float(getattr(account_info, "balance", 0.0) or 0.0)
         account["equity"] = _safe_float(getattr(account_info, "equity", 0.0) or 0.0)
         account["currency"] = str(getattr(account_info, "currency", "USD") or "USD").upper()
-        account["login"] = str(getattr(account_info, "login", config.MT5_LOGIN or "") or config.MT5_LOGIN or "").strip()
-        account["server"] = str(getattr(account_info, "server", config.MT5_SERVER or "") or config.MT5_SERVER or "").strip()
+        account["login"] = _mask_identifier(getattr(account_info, "login", config.MT5_LOGIN or "") or config.MT5_LOGIN or "")
+        account["server"] = _mask_identifier(getattr(account_info, "server", config.MT5_SERVER or "") or config.MT5_SERVER or "")
 
     payload = {
         "bot": {
