@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MidasFate Bot Monitor</title>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body>
+    <div class="shell">
+        <header class="topbar">
+            <div class="brand-wrap">
+                <img src="assets/MidasFateLogo.png" alt="MidasFate Logo" class="brand-logo" />
+                <div>
+                    <p class="eyebrow">Trading Intelligence</p>
+                    <h1>MidasFate Bot Monitor</h1>
+                </div>
+            </div>
+            <div class="header-pill" id="connectionBadge">Checking connection...</div>
+        </header>
+
+        <main class="dashboard-grid">
+            <section class="card highlight">
+                <div class="section-label">Bot Status</div>
+                <div class="status-row">
+                    <span id="statusDot" class="status-dot"></span>
+                    <h2 id="botStatus">Loading...</h2>
+                </div>
+                <div class="metric-list">
+                    <div>
+                        <span>Mode</span>
+                        <strong id="botMode">--</strong>
+                    </div>
+                    <div>
+                        <span>Connected</span>
+                        <strong id="botConnected">--</strong>
+                    </div>
+                    <div>
+                        <span>Last Updated</span>
+                        <strong id="botUpdated">--</strong>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="section-label">Main Account</div>
+                <div class="big-value" id="accountBalance">$0.00</div>
+                <div class="metric-list compact">
+                    <div>
+                        <span>Account</span>
+                        <strong id="accountId">--</strong>
+                    </div>
+                    <div>
+                        <span>Equity</span>
+                        <strong id="accountEquity">--</strong>
+                    </div>
+                    <div>
+                        <span>Currency</span>
+                        <strong id="accountCurrency">--</strong>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card wide">
+                <div class="table-header">
+                    <h3>Active Positions</h3>
+                    <span id="activeCount" class="table-count">0</span>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Side</th>
+                                <th>Volume</th>
+                                <th>Open</th>
+                                <th>Current</th>
+                                <th>P/L</th>
+                            </tr>
+                        </thead>
+                        <tbody id="activePositionsTable"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="card wide">
+                <div class="table-header">
+                    <h3>Historical Positions</h3>
+                    <span id="historyCount" class="table-count">0</span>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Side</th>
+                                <th>Volume</th>
+                                <th>Entry</th>
+                                <th>Exit</th>
+                                <th>P/L</th>
+                                <th>Closed</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historicalPositionsTable"></tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>

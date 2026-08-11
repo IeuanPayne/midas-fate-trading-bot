@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from . import config
+
+try:  # pragma: no cover - runtime dependency only on MT5 hosts
+    import MetaTrader5 as mt5  # type: ignore[import-not-found]
+except Exception:  # pragma: no cover
+    mt5 = None
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _symbol_name(value: Any) -> str:
+    symbol = str(value or "").strip().upper()
+    return symbol
+
+
+def _status_from_state(enabled: bool, mt5_connected: bool) -> str:
+    if not enabled:
+        return "disabled"
+    if mt5_connected:
+        return "running"
+    return "warning"
+
+
+def _normalize_active_position(position: Any) -> dict[str, Any]:
+    if position is None:
+        return {}
+
+    try:
+        position_type = int(getattr(position, "type", -1) or -1)
+        buy_code = int(getattr(mt5, "POSITION_TYPE_BUY", 0)) if mt5 is not None else 0
+        side = "BUY" if position_type == buy_code else "SELL"
+    except Exception:
+        side = "BUY"
+
+    current_price = getattr(position, "price_current", None)
+    if current_price is None:
+        current_price = getattr(position, "price_open", 0.0)
+
+    return {
+        "ticket": _safe_int(getattr(position, "ticket", 0) or 0),
+        "symbol": _symbol_name(getattr(position, "symbol", "")),
+        "side": side,
+        "volume": _safe_float(getattr(position, "volume", 0.0) or 0.0),
+        "open_price": _safe_float(getattr(position, "price_open", 0.0) or 0.0),
+        "current_price": _safe_float(current_price or 0.0),
+        "stop_loss": _safe_float(getattr(position, "sl", 0.0) or 0.0),
+        "take_profit": _safe_float(getattr(position, "tp", 0.0) or 0.0),
+        "profit": _safe_float(getattr(position, "profit", 0.0) or 0.0),
+        "magic": _safe_int(getattr(position, "magic", 0) or 0),
+        "comment": str(getattr(position, "comment", "") or ""),
+    }
+
+
+def _normalize_historical_trade(trade_group: list[Any]) -> dict[str, Any] | None:
+    if not trade_group:
+        return None
+
+    ordered = sorted(trade_group, key=lambda item: int(getattr(item, "time_msc", 0) or 0))
+    first = ordered[0]
+    last = ordered[-1]
+    symbol = _symbol_name(getattr(first, "symbol", "") or getattr(last, "symbol", ""))
+    if not symbol:
+        return None
+
+    buy_code = int(getattr(mt5, "DEAL_TYPE_BUY", 0)) if mt5 is not None else 0
+    side = "BUY" if int(getattr(first, "type", -1) or -1) == buy_code else "SELL"
+    volume = max(_safe_float(getattr(first, "volume", 0.0) or 0.0), _safe_float(getattr(last, "volume", 0.0) or 0.0))
+    entry_price = _safe_float(getattr(first, "price", 0.0) or 0.0)
+    exit_price = _safe_float(getattr(last, "price", 0.0) or 0.0)
+    pnl = sum(
+        (
+            _safe_float(getattr(item, "profit", 0.0) or 0.0)
+            + _safe_float(getattr(item, "commission", 0.0) or 0.0)
+            + _safe_float(getattr(item, "swap", 0.0) or 0.0)
+        )
+        for item in ordered
+    )
+    close_timestamp = int(getattr(last, "time", 0) or 0)
+    try:
+        close_time = datetime.fromtimestamp(close_timestamp, tz=timezone.utc).isoformat()
+    except (OverflowError, OSError, ValueError):
+        close_time = datetime.now(timezone.utc).isoformat()
+
+    return {
+        "symbol": symbol,
+        "side": side,
+        "volume": volume,
+        "entry_price": entry_price,
+        "exit_price": exit_price,
+        "pnl": pnl,
+        "close_time": close_time,
+        "magic": _safe_int(getattr(first, "magic", 0) or 0),
+        "position_id": _safe_int(getattr(first, "position_id", 0) or 0),
+        "comment": str(getattr(last, "comment", "") or ""),
+    }
+
+
+def _collect_active_positions() -> list[dict[str, Any]]:
+    if mt5 is None or not config.MT5_ENABLED:
+        return []
+    try:
+        positions = mt5.positions_get() if hasattr(mt5, "positions_get") else []
+        if not positions:
+            return []
+        return [item for item in (_normalize_active_position(position) for position in positions) if item]
+    except Exception:
+        return []
+
+
+def _collect_historical_positions(limit_days: int = 30) -> list[dict[str, Any]]:
+    if mt5 is None or not config.MT5_ENABLED:
+        return []
+    try:
+        end = datetime.now(timezone.utc)
+        start = end - timedelta(days=max(1, limit_days))
+        deals = mt5.history_deals_get(start, end) if hasattr(mt5, "history_deals_get") else []
+        if not deals:
+            return []
+    except Exception:
+        return []
+
+    trades_by_position: dict[str, list[Any]] = {}
+    for deal in deals:
+        if deal is None:
+            continue
+        position_id = getattr(deal, "position_id", None)
+        symbol = _symbol_name(getattr(deal, "symbol", ""))
+        if position_id:
+            key = f"{position_id}:{symbol}"
+        else:
+            ts = int(getattr(deal, "time_msc", 0) or 0)
+            key = f"{symbol}:{ts}:{_safe_int(getattr(deal, 'magic', 0) or 0)}"
+        trades_by_position.setdefault(key, []).append(deal)
+
+    historical = [
+        normalized
+        for group in trades_by_position.values()
+        if (normalized := _normalize_historical_trade(group)) is not None
+    ]
+    historical.sort(key=lambda item: item.get("close_time", ""), reverse=True)
+    return historical
+
+
+def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
+    enabled = bool(config.MT5_ENABLED if mt5_enabled is None else mt5_enabled)
+    mt5_connected = mt5 is not None and enabled
+
+    account_info = None
+    if mt5_connected:
+        try:
+            account_info = mt5.account_info() if hasattr(mt5, "account_info") else None
+        except Exception:
+            account_info = None
+
+    account = {
+        "account_id": str(config.MT5_ACCOUNT or config.MT5_DEFAULT_ACCOUNT or "default").strip() or "default",
+        "login": str(config.MT5_LOGIN or "").strip(),
+        "server": str(config.MT5_SERVER or "").strip(),
+        "balance": 0.0,
+        "equity": 0.0,
+        "currency": "USD",
+    }
+
+    if account_info is not None:
+        account["balance"] = _safe_float(getattr(account_info, "balance", 0.0) or 0.0)
+        account["equity"] = _safe_float(getattr(account_info, "equity", 0.0) or 0.0)
+        account["currency"] = str(getattr(account_info, "currency", "USD") or "USD").upper()
+        account["login"] = str(getattr(account_info, "login", config.MT5_LOGIN or "") or config.MT5_LOGIN or "").strip()
+        account["server"] = str(getattr(account_info, "server", config.MT5_SERVER or "") or config.MT5_SERVER or "").strip()
+
+    payload = {
+        "bot": {
+            "status": _status_from_state(enabled, mt5_connected),
+            "mode": "mt5",
+            "connected": mt5_connected,
+            "last_updated": datetime.now(timezone.utc).isoformat(),
+        },
+        "account": account,
+        "active_positions": _collect_active_positions(),
+        "historical_positions": _collect_historical_positions(),
+    }
+    return payload
+
+
+def build_dashboard_response() -> str:
+    return json.dumps(build_dashboard_payload())
