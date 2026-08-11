@@ -333,6 +333,17 @@ def process_tradingview_signal(
         position = connector.get_net_position(broker_symbol, magic=signal_magic)
 
     if position is not None and position_policy != "allow_multiple":
+        logger.info(
+            "TVWebhook signal skipped: reason=position_open symbol={} broker_symbol={} timeframe={} side={} signal_id={} account_key={} position_policy={} magic={}",
+            symbol,
+            broker_symbol,
+            timeframe,
+            side,
+            signal["signal_id"],
+            str(account_key or ""),
+            position_policy,
+            signal_magic,
+        )
         state_store.mark_signal_processed(scoped_signal_symbol, signal_key, {"action": "skipped", "reason": "position_open"})
         return {"status": "skipped", "reason": "position_open", "signal_id": signal["signal_id"]}
 
@@ -586,6 +597,13 @@ def start_tradingview_webhook_server(
 
     effective_settings: WebhookTradeSettings = settings
     state_store = TradingStateStore(effective_settings.state_file)
+    persisted_positions = state_store.load().get("positions") or {}
+    logger.info(
+        "TVWebhook persisted position snapshot: state_file={} tracked_positions={} keys={}",
+        effective_settings.state_file,
+        len(persisted_positions),
+        sorted(list(persisted_positions.keys())),
+    )
 
     normalized_path = path if path.startswith("/") else f"/{path}"
     allowed_networks = _parse_allowed_source_ips(allowed_source_ips)
