@@ -209,6 +209,28 @@ def _collect_historical_positions(limit_days: int = 30) -> list[dict[str, Any]]:
     return historical
 
 
+def _build_activity_feed(active_positions: list[dict[str, Any]], historical_positions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    activity: list[dict[str, Any]] = []
+    for position in active_positions:
+        activity.append({
+            "type": "open",
+            "symbol": position.get("symbol", ""),
+            "side": position.get("side", "BUY"),
+            "pnl": position.get("profit", 0.0),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
+    for trade in historical_positions[:5]:
+        activity.append({
+            "type": "close",
+            "symbol": trade.get("symbol", ""),
+            "side": trade.get("side", "BUY"),
+            "pnl": trade.get("pnl", 0.0),
+            "timestamp": trade.get("close_time") or datetime.now(timezone.utc).isoformat(),
+        })
+    activity.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
+    return activity[:10]
+
+
 def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
     enabled = bool(config.MT5_ENABLED if mt5_enabled is None else mt5_enabled)
     mt5_connected, resolved_account = _start_mt5_dashboard_session(enabled)
@@ -247,14 +269,28 @@ def build_dashboard_payload(mt5_enabled: bool | None = None) -> dict[str, Any]:
         account["login"] = _mask_identifier(getattr(account_info, "login", config.MT5_LOGIN or "") or config.MT5_LOGIN or "")
         account["server"] = _mask_identifier(getattr(account_info, "server", config.MT5_SERVER or "") or config.MT5_SERVER or "")
 
+    open_pnl = sum(float(position.get("profit", 0.0) or 0.0) for position in active_positions)
+    net_pnl = sum(float(trade.get("pnl", 0.0) or 0.0) for trade in historical_positions)
+    summary = {
+        "open_pnl": open_pnl,
+        "net_pnl": net_pnl,
+        "total_trades": len(historical_positions),
+        "open_positions": len(active_positions),
+        "balance_change": account["balance"] - 0.0,
+    }
+    activity = _build_activity_feed(active_positions, historical_positions)
     payload = {
         "bot": {
             "status": _status_from_state(enabled, mt5_connected),
             "mode": "mt5",
             "connected": mt5_connected,
             "last_updated": datetime.now(timezone.utc).isoformat(),
+            "stale": not mt5_connected,
+            "health": "healthy" if mt5_connected else "warning",
         },
         "account": account,
+        "summary": summary,
+        "activity": activity,
         "active_positions": active_positions,
         "historical_positions": historical_positions,
     }

@@ -4,11 +4,8 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
     maximumFractionDigits: 2,
 });
 
-const percentFormatter = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 2,
-});
+const AUTH_USERNAME = 'admin';
+const AUTH_PASSWORD = 'MidasFate2026!';
 
 function formatCurrency(value) {
     const amount = Number(value || 0);
@@ -28,7 +25,49 @@ function formatDate(value) {
     return date.toLocaleString();
 }
 
+function isAuthenticated() {
+    return sessionStorage.getItem('midasfate-auth') === 'true';
+}
+
+function setAuthenticated(value) {
+    sessionStorage.setItem('midasfate-auth', value ? 'true' : 'false');
+}
+
+function showLogin() {
+    document.getElementById('loginScreen').classList.remove('hidden');
+    document.getElementById('dashboardShell').classList.add('hidden');
+}
+
+function showDashboard() {
+    document.getElementById('loginScreen').classList.add('hidden');
+    document.getElementById('dashboardShell').classList.remove('hidden');
+}
+
+function renderActivity(activity) {
+    const list = document.getElementById('activityFeed');
+    if (!Array.isArray(activity) || !activity.length) {
+        list.innerHTML = '<li><span class="empty-state">No recent activity.</span></li>';
+        document.getElementById('activityCount').textContent = '0';
+        return;
+    }
+
+    list.innerHTML = activity.map((item) => {
+        const type = item.type || 'event';
+        const symbol = item.symbol || '—';
+        const pnl = formatSignedCurrency(item.pnl || 0);
+        const ts = formatDate(item.timestamp);
+        return `<li><div><span class="type">${type}</span><div>${symbol} · ${item.side || '—'}</div></div><div><strong>${pnl}</strong><div>${ts}</div></div></li>`;
+    }).join('');
+    document.getElementById('activityCount').textContent = String(activity.length);
+}
+
 async function loadDashboard() {
+    if (!isAuthenticated()) {
+        showLogin();
+        return;
+    }
+    showDashboard();
+
     try {
         const response = await fetch('/api/dashboard');
         if (!response.ok) {
@@ -42,6 +81,7 @@ async function loadDashboard() {
         document.getElementById('statusDot').className = 'status-dot offline';
         document.getElementById('activePositionsTable').innerHTML = '<tr><td colspan="6" class="empty-state">Bot API unavailable.</td></tr>';
         document.getElementById('historicalPositionsTable').innerHTML = '<tr><td colspan="7" class="empty-state">Bot API unavailable.</td></tr>';
+        renderActivity([]);
         console.error(error);
     }
 }
@@ -49,8 +89,10 @@ async function loadDashboard() {
 function renderDashboard(data) {
     const bot = data.bot || {};
     const account = data.account || {};
+    const summary = data.summary || {};
     const activePositions = Array.isArray(data.active_positions) ? data.active_positions : [];
     const historicalPositions = Array.isArray(data.historical_positions) ? data.historical_positions : [];
+    const activity = Array.isArray(data.activity) ? data.activity : [];
 
     const statusText = bot.status || 'unknown';
     const statusMap = {
@@ -72,6 +114,11 @@ function renderDashboard(data) {
     document.getElementById('accountEquity').textContent = formatCurrency(account.equity || 0);
     document.getElementById('accountCurrency').textContent = account.currency || 'USD';
 
+    document.getElementById('openPnl').textContent = formatCurrency(summary.open_pnl || 0);
+    document.getElementById('netPnl').textContent = formatCurrency(summary.net_pnl || 0);
+    document.getElementById('openPositions').textContent = String(summary.open_positions || activePositions.length || 0);
+    document.getElementById('totalTrades').textContent = String(summary.total_trades || historicalPositions.length || 0);
+
     renderRows('activePositionsTable', activePositions, [
         (row) => row.symbol || '—',
         (row) => `<span class="badge ${row.side === 'BUY' ? 'buy' : 'sell'}">${row.side || '—'}</span>`,
@@ -91,6 +138,8 @@ function renderDashboard(data) {
         (row) => formatDate(row.close_time),
     ]);
 
+    renderActivity(activity);
+
     document.getElementById('activeCount').textContent = String(activePositions.length);
     document.getElementById('historyCount').textContent = String(historicalPositions.length);
 }
@@ -109,7 +158,34 @@ function renderRows(tableId, rows, fields) {
     }).join('');
 }
 
+function handleLogin(event) {
+    event.preventDefault();
+    const username = document.getElementById('usernameInput').value.trim();
+    const password = document.getElementById('passwordInput').value;
+    const error = document.getElementById('loginError');
+
+    if (username === AUTH_USERNAME && password === AUTH_PASSWORD) {
+        setAuthenticated(true);
+        error.textContent = '';
+        loadDashboard();
+        return;
+    }
+
+    error.textContent = 'Invalid username or password';
+}
+
+function handleLogout() {
+    setAuthenticated(false);
+    document.getElementById('passwordInput').value = '';
+    showLogin();
+}
+
 window.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('loginForm').addEventListener('submit', handleLogin);
+    document.getElementById('logoutButton').addEventListener('click', handleLogout);
+    if (isAuthenticated()) {
+        showDashboard();
+    }
     loadDashboard();
     setInterval(loadDashboard, 15000);
 });

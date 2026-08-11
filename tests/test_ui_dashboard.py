@@ -109,6 +109,10 @@ def test_build_dashboard_payload_includes_mt5_summary(monkeypatch):
     assert payload["active_positions"][0]["ticket"] == 501
     assert payload["historical_positions"][0]["symbol"] == "BTCUSD"
     assert payload["account"]["account_id"] == "main"
+    assert payload["summary"]["net_pnl"] == 200.0
+    assert payload["summary"]["open_pnl"] == 125.0
+    assert payload["summary"]["total_trades"] == 1
+    assert payload["activity"][0]["symbol"] == "BTCUSD"
     assert fake_mt5.initialize_calls == [None]
     assert fake_mt5.login_calls == [{"login": 123456, "password": "secret", "server": "Broker-Demo"}]
     assert fake_mt5.shutdown_calls == 1

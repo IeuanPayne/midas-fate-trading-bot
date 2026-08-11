@@ -9,7 +9,27 @@
 </head>
 
 <body>
-    <div class="shell">
+    <div id="loginScreen" class="login-shell">
+        <div class="login-panel">
+            <img src="assets/MidasFateLogo.png" alt="MidasFate Logo" class="login-logo" />
+            <h2>Secure Bot Access</h2>
+            <form id="loginForm">
+                <label>
+                    Username
+                    <input id="usernameInput" type="text" value="admin" autocomplete="username" />
+                </label>
+                <label>
+                    Password
+                    <input id="passwordInput" type="password" placeholder="Enter password"
+                        autocomplete="current-password" />
+                </label>
+                <button type="submit">Access Dashboard</button>
+                <div id="loginError" class="login-error"></div>
+            </form>
+        </div>
+    </div>
+
+    <div id="dashboardShell" class="shell hidden">
         <header class="topbar">
             <div class="brand-wrap">
                 <img src="assets/MidasFateLogo.png" alt="MidasFate Logo" class="brand-logo" />
@@ -18,7 +38,10 @@
                     <h1>MidasFate Bot Monitor</h1>
                 </div>
             </div>
-            <div class="header-pill" id="connectionBadge">Checking connection...</div>
+            <div class="header-actions">
+                <div class="header-pill" id="connectionBadge">Checking connection...</div>
+                <button id="logoutButton" class="logout-button" type="button">Logout</button>
+            </div>
         </header>
 
         <main class="dashboard-grid">
@@ -61,6 +84,36 @@
                         <strong id="accountCurrency">--</strong>
                     </div>
                 </div>
+            </section>
+
+            <section class="card metric-card">
+                <div class="section-label">Summary</div>
+                <div class="summary-grid">
+                    <div class="summary-box">
+                        <span>Open P/L</span>
+                        <strong id="openPnl">$0.00</strong>
+                    </div>
+                    <div class="summary-box">
+                        <span>Net P/L</span>
+                        <strong id="netPnl">$0.00</strong>
+                    </div>
+                    <div class="summary-box">
+                        <span>Open Positions</span>
+                        <strong id="openPositions">0</strong>
+                    </div>
+                    <div class="summary-box">
+                        <span>Total Trades</span>
+                        <strong id="totalTrades">0</strong>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card wide">
+                <div class="table-header">
+                    <h3>Activity Feed</h3>
+                    <span id="activityCount" class="table-count">0</span>
+                </div>
+                <ul id="activityFeed" class="activity-feed"></ul>
             </section>
 
             <section class="card wide">
