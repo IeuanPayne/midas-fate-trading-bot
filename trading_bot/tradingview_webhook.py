@@ -503,6 +503,76 @@ def process_tradingview_signal(
         magic=signal_magic,
     )
 
+    # Re-anchor SL/TP from the actual filled entry so configured pip distances remain stable
+    # even when market execution slips from the initial quote used to place the order.
+    if not bool(effective["staged_exit_enabled"]):
+        try:
+            position_magic = None if position_policy == "single_global" else signal_magic
+            executed_position = connector.get_net_position(broker_symbol, magic=position_magic)
+            if executed_position is None:
+                flexible_lookup = getattr(connector, "find_net_position_flexible", None)
+                if callable(flexible_lookup):
+                    resolved = flexible_lookup(broker_symbol, magic=position_magic)
+                    if resolved is not None:
+                        resolved_symbol, resolved_position = resolved
+                        broker_symbol = str(resolved_symbol).strip() or broker_symbol
+                        state_position_key = _build_position_key(broker_symbol, timeframe, position_policy)
+                        scoped_position_key = _scope_key_for_account(state_position_key, account_key)
+                        executed_position = resolved_position
+
+            if executed_position is not None:
+                filled_entry = _safe_float(getattr(executed_position, "price_open", 0.0), default=entry_price)
+                if filled_entry > 0:
+                    if side == "BUY":
+                        anchored_sl = filled_entry - sl_distance
+                        anchored_tp = filled_entry + tp_distance
+                    else:
+                        anchored_sl = filled_entry + sl_distance
+                        anchored_tp = filled_entry - tp_distance
+
+                    normalizer = getattr(connector, "normalize_price", None)
+                    if callable(normalizer):
+                        anchored_sl = float(normalizer(broker_symbol, anchored_sl))
+                        anchored_tp = float(normalizer(broker_symbol, anchored_tp))
+
+                    current_sl = _safe_float(getattr(executed_position, "sl", 0.0), default=sl)
+                    current_tp = _safe_float(getattr(executed_position, "tp", 0.0), default=tp)
+                    price_epsilon = max(abs(pip_size) * 0.01, 1e-9)
+
+                    if abs(current_sl - anchored_sl) > price_epsilon or abs(current_tp - anchored_tp) > price_epsilon:
+                        connector.modify_position_sltp(
+                            symbol=broker_symbol,
+                            position=executed_position,
+                            sl=anchored_sl,
+                            tp=anchored_tp,
+                        )
+                        logger.info(
+                            "TVWebhook SLTP re-anchored to fill: symbol={} side={} fill_entry={} old_sl={} old_tp={} new_sl={} new_tp={} sl_pips={} tp_pips={}",
+                            broker_symbol,
+                            side,
+                            filled_entry,
+                            current_sl,
+                            current_tp,
+                            anchored_sl,
+                            anchored_tp,
+                            sl_pips,
+                            tp_pips,
+                        )
+
+                    entry_price = filled_entry
+                    sl = anchored_sl
+                    tp = anchored_tp
+                    position_state["entry_price"] = entry_price
+                    position_state["sl"] = sl
+                    position_state["tp"] = tp
+                    position_state["symbol"] = broker_symbol
+                    position_state["broker_symbol"] = broker_symbol
+                    position_state["position_key"] = state_position_key
+                    if "effective_settings" in position_state:
+                        position_state["effective_settings"] = effective
+        except Exception as exc:
+            logger.warning("TVWebhook unable to re-anchor SL/TP to fill for {}: {}", broker_symbol, exc)
+
     state_store.set_position(scoped_position_key, position_state)
     state_store.mark_signal_processed(scoped_signal_symbol, signal_key, {"action": side.lower(), "qty": volume})
 

@@ -42,6 +42,7 @@ class _FakePosition:
 class _FakeConnector:
     def __init__(self):
         self.orders = []
+        self.sltp_updates = []
         self.position = None
         self.net_position_magic_calls = []
         self.last_spread_pip_size = None
@@ -102,6 +103,17 @@ class _FakeConnector:
             }
         )
         return {"retcode": 10009, "order": 1, "deal": 2}
+
+    def modify_position_sltp(self, symbol: str, position: _FakePosition, sl: float, tp: float | None = None):
+        self.sltp_updates.append(
+            {
+                "symbol": symbol,
+                "sl": sl,
+                "tp": tp,
+                "side": position.side,
+            }
+        )
+        return {"retcode": 10009, "order": 3, "deal": 4}
 
     def connect(self):
         return None
@@ -180,6 +192,65 @@ def test_process_tradingview_signal_dedupes(tmp_path):
     assert first["status"] == "filled"
     assert second["status"] == "duplicate"
     assert len(connector.orders) == 1
+
+
+def test_process_tradingview_signal_reanchors_sltp_to_fill_price(tmp_path):
+    class _FillShiftConnector(_FakeConnector):
+        def __init__(self):
+            super().__init__()
+            self.position = None
+
+        def get_symbol_price(self, symbol: str, side: str = "BUY") -> float:
+            # Quote used for initial order request.
+            return 4385.42 if side == "BUY" else 4385.32
+
+        def place_market_order(
+            self,
+            symbol: str,
+            side: str,
+            volume: float,
+            sl: float,
+            tp: float,
+            comment: str,
+            magic: int | None = None,
+        ):
+            response = super().place_market_order(symbol, side, volume, sl, tp, comment, magic)
+            # Simulate execution fill drifting from quote.
+            self.position = _FakePosition(
+                side=side,
+                volume=volume,
+                price_open=4391.16,
+                sl=sl,
+                tp=tp,
+                magic=magic or 20260644,
+            )
+            return response
+
+    connector = _FillShiftConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    signal = {
+        "signal_id": "fill-shift-001",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "5m",
+        "side": "BUY",
+        "timestamp": "2026-08-12T08:10:00Z",
+    }
+
+    result = process_tradingview_signal(connector, signal, settings)
+    assert result["status"] == "filled"
+    assert len(connector.sltp_updates) == 1
+
+    # 70 pips with pip_size=0.1 => 7.0 price units from actual fill.
+    assert connector.sltp_updates[0]["sl"] == 4384.16
+    assert connector.sltp_updates[0]["tp"] == 4398.16
+
+    store = TradingStateStore(str(tmp_path / "tv_state.db"))
+    tracked = store.get_position("XAUUSD")
+    assert tracked is not None
+    assert tracked["entry_price"] == 4391.16
+    assert tracked["sl"] == 4384.16
+    assert tracked["tp"] == 4398.16
 
 
 def test_process_tradingview_signal_dedupes_per_account_key(tmp_path):
@@ -332,7 +403,7 @@ def test_process_tradingview_signal_stores_timeframe_magic_for_5m(tmp_path):
     result = process_tradingview_signal(connector, signal, settings)
 
     assert result["status"] == "filled"
-    assert connector.net_position_magic_calls == [None]
+    assert connector.net_position_magic_calls == [None, None]
 
     store = TradingStateStore(str(tmp_path / "tv_state.db"))
     position = store.get_position("XAUUSD")
@@ -483,7 +554,7 @@ def test_process_tradingview_signal_timeframe_policy_checks_magic_not_global(tmp
     result = process_tradingview_signal(connector, signal, settings)
 
     assert result["status"] == "filled"
-    assert connector.net_position_magic_calls == [20260634]
+    assert connector.net_position_magic_calls == [20260634, 20260634]
 
 
 def test_process_tradingview_signal_applies_symbol_overrides(tmp_path):
