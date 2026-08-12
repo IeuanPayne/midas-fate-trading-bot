@@ -203,6 +203,57 @@ class MT5Connector:
             tp=float(getattr(pos, "tp", 0.0) or 0.0),
         )
 
+    def find_net_position_flexible(self, symbol: str, magic: int | None = None) -> tuple[str, MT5Position] | None:
+        """Find an open position by symbol using case-insensitive/prefix matching.
+
+        Returns the broker symbol name actually matched plus the normalized position.
+        """
+        positions = mt5.positions_get()
+        if not positions:
+            return None
+
+        desired = str(symbol or "").strip().upper()
+        if not desired:
+            return None
+
+        matched = None
+        for candidate in positions:
+            candidate_symbol = str(getattr(candidate, "symbol", "")).strip()
+            if not candidate_symbol:
+                continue
+
+            candidate_upper = candidate_symbol.upper()
+            symbol_matches = (
+                candidate_upper == desired
+                or candidate_upper.startswith(desired)
+                or desired.startswith(candidate_upper)
+            )
+            if not symbol_matches:
+                continue
+
+            if magic is not None and int(getattr(candidate, "magic", 0)) != int(magic):
+                continue
+
+            matched = candidate
+            break
+
+        if matched is None:
+            return None
+
+        side = "BUY" if int(matched.type) == mt5.POSITION_TYPE_BUY else "SELL"
+        return (
+            str(getattr(matched, "symbol", symbol)),
+            MT5Position(
+                ticket=int(matched.ticket),
+                side=side,
+                volume=float(matched.volume),
+                price_open=float(matched.price_open),
+                magic=int(getattr(matched, "magic", 0)),
+                sl=float(getattr(matched, "sl", 0.0) or 0.0),
+                tp=float(getattr(matched, "tp", 0.0) or 0.0),
+            ),
+        )
+
     def modify_position_sltp(self, symbol: str, position: MT5Position, sl: float, tp: float | None = None) -> dict[str, Any]:
         """Update SL/TP for an existing open position."""
         request = {

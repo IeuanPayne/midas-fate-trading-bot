@@ -231,6 +231,41 @@ def test_process_tradingview_signal_skips_when_position_open(tmp_path):
     assert position["side"] == "BUY"
 
 
+def test_process_tradingview_signal_skips_when_position_open_via_flexible_lookup(tmp_path):
+    class _FlexibleConnector(_FakeConnector):
+        def __init__(self):
+            super().__init__()
+            self.position = _FakePosition(side="BUY")
+
+        def get_net_position(self, symbol: str, magic: int | None = None):
+            self.net_position_magic_calls.append(magic)
+            return None
+
+        def find_net_position_flexible(self, symbol: str, magic: int | None = None):
+            assert symbol == "XAUUSD"
+            return ("xauusd", self.position)
+
+    connector = _FlexibleConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    signal = {
+        "signal_id": "flex001",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "15m",
+        "side": "SELL",
+        "timestamp": "2026-07-16T10:15:00Z",
+    }
+
+    result = process_tradingview_signal(connector, signal, settings)
+
+    assert result["status"] == "skipped"
+    assert result["reason"] == "position_open"
+    store = TradingStateStore(str(tmp_path / "tv_state.db"))
+    position = store.get_position("xauusd")
+    assert position is not None
+    assert position["symbol"] == "xauusd"
+
+
 def test_process_tradingview_signal_allows_entry_when_position_open_if_enabled(tmp_path):
     connector = _FakeConnector()
     connector.position = _FakePosition(side="BUY")
@@ -1006,3 +1041,45 @@ def test_reconcile_tracked_positions_from_mt5_seeds_open_position(tmp_path):
         allowed_timeframes=[timeframe],
     )
     assert reconciled_again == 0
+
+
+def test_reconcile_tracked_positions_from_mt5_uses_flexible_lookup(tmp_path):
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.position_policy = "single_timeframe"
+    timeframe = "5m"
+    expected_magic = _effective_magic_for_interval(timeframe, settings)
+
+    class _FlexibleReconConnector(_FakeConnector):
+        def __init__(self):
+            super().__init__()
+            self.position = _FakePosition(
+                side="BUY",
+                volume=0.03,
+                price_open=1.63787,
+                sl=1.63087,
+                tp=1.64487,
+                magic=expected_magic,
+            )
+
+        def get_net_position(self, symbol: str, magic: int | None = None):
+            self.net_position_magic_calls.append(magic)
+            return None
+
+        def find_net_position_flexible(self, symbol: str, magic: int | None = None):
+            assert symbol == "EURAUD"
+            assert magic == expected_magic
+            return ("euraud", self.position)
+
+    connector = _FlexibleReconConnector()
+    reconciled = _reconcile_tracked_positions_from_mt5(
+        settings=settings,
+        connector_specs=[{"account_key": "main", "factory": lambda: connector}],
+        allowed_symbols=["EURAUD"],
+        allowed_timeframes=[timeframe],
+    )
+
+    assert reconciled == 1
+    store = TradingStateStore(settings.state_file)
+    tracked = store.get_position("main|euraud:5m")
+    assert tracked is not None
+    assert tracked["symbol"] == "euraud"

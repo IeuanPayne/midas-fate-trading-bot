@@ -332,6 +332,20 @@ def process_tradingview_signal(
     elif position_policy == "single_timeframe":
         position = connector.get_net_position(broker_symbol, magic=signal_magic)
 
+    if position is None:
+        flexible_lookup = getattr(connector, "find_net_position_flexible", None)
+        if callable(flexible_lookup):
+            resolved = flexible_lookup(
+                broker_symbol,
+                magic=None if position_policy == "single_global" else signal_magic,
+            )
+            if resolved is not None:
+                resolved_symbol, resolved_position = resolved
+                broker_symbol = str(resolved_symbol).strip() or broker_symbol
+                position = resolved_position
+                state_position_key = _build_position_key(broker_symbol, timeframe, position_policy)
+                scoped_position_key = _scope_key_for_account(state_position_key, account_key)
+
     if position is not None and position_policy != "allow_multiple":
         existing_side = str(getattr(position, "side", side)).upper() or side
         existing_qty = _safe_float(getattr(position, "volume", 0.0), 0.0)
@@ -664,6 +678,14 @@ def _reconcile_tracked_positions_from_mt5(
                         magic = _effective_magic_for_interval(timeframe, settings)
 
                     position = connector.get_net_position(broker_symbol, magic=magic)
+                    if position is None:
+                        flexible_lookup = getattr(connector, "find_net_position_flexible", None)
+                        if callable(flexible_lookup):
+                            resolved = flexible_lookup(broker_symbol, magic=magic)
+                            if resolved is not None:
+                                resolved_symbol, resolved_position = resolved
+                                broker_symbol = str(resolved_symbol).strip() or broker_symbol
+                                position = resolved_position
                     if position is None:
                         continue
 

@@ -688,7 +688,7 @@ def _maybe_apply_break_even_stop(
     state_position_key: str | None = None,
 ) -> None:
     position_key = state_position_key or symbol
-    min_be_offset_pips = 3.0
+    min_be_offset_pips = 0.0
     max_be_offset_pips = 5.0
 
     if not break_even_enabled or break_even_trigger_pips <= 0 or pip_size <= 0:
