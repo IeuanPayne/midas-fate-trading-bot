@@ -1041,7 +1041,7 @@ def start_tradingview_webhook_server(
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            if self.path.rstrip("/") in ("", "/"):
+            if self.path.rstrip("/") in ("", "/", "/health"):
                 self._send_json(200, {"status": "ok"})
                 return
             if _is_sdk_web_language_probe(self.path):
@@ -1050,7 +1050,7 @@ def start_tradingview_webhook_server(
             self._send_json(404, {"error": "not_found"})
 
         def do_HEAD(self) -> None:
-            if self.path.rstrip("/") in ("", "/"):
+            if self.path.rstrip("/") in ("", "/", "/health"):
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", "0")

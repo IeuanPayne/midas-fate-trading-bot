@@ -1012,6 +1012,16 @@ def test_start_webhook_server_handles_http_paths_and_post_outcomes(monkeypatch, 
     assert resp.status == 200
     resp.read()
 
+    conn.request("GET", "/health")
+    resp = conn.getresponse()
+    assert resp.status == 200
+    assert json.loads(resp.read()) == {"status": "ok"}
+
+    conn.request("HEAD", "/health")
+    resp = conn.getresponse()
+    assert resp.status == 200
+    assert resp.read() == b""
+
     conn.request("GET", "/SDK/webLanguage")
     resp = conn.getresponse()
     assert resp.status == 200
