@@ -175,6 +175,12 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
+def _is_mt5_invalid_stops_error(exc: Exception) -> bool:
+    text = str(exc or "")
+    lowered = text.lower()
+    return "retcode=10016" in lowered or "invalid stops" in lowered
+
+
 def _build_position_key(symbol: str, timeframe: str, position_policy: str) -> str:
     if position_policy == "single_timeframe":
         return f"{symbol}:{timeframe}"
@@ -493,15 +499,57 @@ def process_tradingview_signal(
         )
         tp = _safe_float(position_state.get("tp", tp), default=tp)
 
-    response = connector.place_market_order(
-        symbol=broker_symbol,
-        side=side,
-        volume=volume,
-        sl=sl,
-        tp=tp,
-        comment=f"tv-{signal['strategy_id']}-{timeframe}",
-        magic=signal_magic,
-    )
+    try:
+        response = connector.place_market_order(
+            symbol=broker_symbol,
+            side=side,
+            volume=volume,
+            sl=sl,
+            tp=tp,
+            comment=f"tv-{signal['strategy_id']}-{timeframe}",
+            magic=signal_magic,
+        )
+    except RuntimeError as exc:
+        if not _is_mt5_invalid_stops_error(exc):
+            raise
+
+        state_store.log_error(
+            source="tv_webhook",
+            category="mt5_invalid_stops_fallback",
+            message="Broker rejected initial order stops; retrying market entry without SL/TP",
+            details={
+                "symbol": symbol,
+                "broker_symbol": broker_symbol,
+                "timeframe": timeframe,
+                "side": side,
+                "signal_id": signal["signal_id"],
+                "strategy_id": signal["strategy_id"],
+                "account_key": account_key,
+                "volume": volume,
+                "initial_sl": sl,
+                "initial_tp": tp,
+                "error": str(exc),
+            },
+        )
+
+        logger.warning(
+            "TVWebhook initial order rejected by broker stops; retrying without SL/TP: symbol={} side={} volume={} sl={} tp={} reason={}",
+            broker_symbol,
+            side,
+            volume,
+            sl,
+            tp,
+            exc,
+        )
+        response = connector.place_market_order(
+            symbol=broker_symbol,
+            side=side,
+            volume=volume,
+            sl=0.0,
+            tp=0.0,
+            comment=f"tv-{signal['strategy_id']}-{timeframe}",
+            magic=signal_magic,
+        )
 
     # Re-anchor SL/TP from the actual filled entry so configured pip distances remain stable
     # even when market execution slips from the initial quote used to place the order.

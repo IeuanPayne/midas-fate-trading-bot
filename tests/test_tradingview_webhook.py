@@ -253,6 +253,71 @@ def test_process_tradingview_signal_reanchors_sltp_to_fill_price(tmp_path):
     assert tracked["tp"] == 4398.16
 
 
+def test_process_tradingview_signal_retries_without_sltp_on_invalid_stops(tmp_path):
+    class _InvalidStopsThenFillConnector(_FakeConnector):
+        def __init__(self):
+            super().__init__()
+            self.place_calls = []
+            self.position = None
+
+        def get_symbol_price(self, symbol: str, side: str = "BUY") -> float:
+            return 4385.42 if side == "BUY" else 4385.32
+
+        def place_market_order(
+            self,
+            symbol: str,
+            side: str,
+            volume: float,
+            sl: float,
+            tp: float,
+            comment: str,
+            magic: int | None = None,
+        ):
+            self.place_calls.append({"sl": sl, "tp": tp})
+            if len(self.place_calls) == 1:
+                raise RuntimeError("MT5 order failed retcode=10016, comment=Invalid stops")
+
+            self.position = _FakePosition(
+                side=side,
+                volume=volume,
+                price_open=4391.16,
+                sl=0.0,
+                tp=0.0,
+                magic=magic or 20260644,
+            )
+            return {"retcode": 10009, "order": 2, "deal": 3}
+
+    connector = _InvalidStopsThenFillConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    signal = {
+        "signal_id": "fill-retry-001",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "5m",
+        "side": "BUY",
+        "timestamp": "2026-08-12T08:12:00Z",
+    }
+
+    result = process_tradingview_signal(connector, signal, settings)
+    assert result["status"] == "filled"
+    assert len(connector.place_calls) == 2
+    assert connector.place_calls[0]["sl"] > 0 and connector.place_calls[0]["tp"] > 0
+    assert connector.place_calls[1]["sl"] == 0.0 and connector.place_calls[1]["tp"] == 0.0
+
+    # After retry-open without stops, SL/TP are re-anchored from actual fill.
+    assert len(connector.sltp_updates) == 1
+    assert connector.sltp_updates[0]["sl"] == 4384.16
+    assert connector.sltp_updates[0]["tp"] == 4398.16
+
+    store = TradingStateStore(str(tmp_path / "tv_state.db"))
+    errors = store.list_errors(limit=10)
+    assert errors
+    assert errors[0]["source"] == "tv_webhook"
+    assert errors[0]["category"] == "mt5_invalid_stops_fallback"
+    assert errors[0]["details"]["signal_id"] == "fill-retry-001"
+    assert "retcode=10016" in errors[0]["details"]["error"]
+
+
 def test_process_tradingview_signal_dedupes_per_account_key(tmp_path):
     connector = _FakeConnector()
     settings = _settings(str(tmp_path / "tv_state.db"))
