@@ -196,6 +196,17 @@ Accepted `side` values: `buy`, `sell`, `long`, `short`.
 - Runs a background management loop in webhook mode to actively manage open positions after entry.
 - Emits concise accepted/rejected outcome logs.
 
+## Daily Webhook Report
+
+Summarize filled, skipped, and failed webhook processing by symbol from the live state database. The command is read-only and uses UTC dates:
+
+```bash
+PYTHONPATH=$(pwd) .venv/bin/python3 -m trading_bot.daily_report \
+  --state-file mt5_trading_state.db --date 2026-08-14
+```
+
+Use `--json` for machine-readable output.
+
 ## TradingView/Pine Script
 
 Script file:
