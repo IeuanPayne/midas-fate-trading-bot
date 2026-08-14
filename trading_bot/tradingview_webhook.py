@@ -866,6 +866,48 @@ def _reconcile_tracked_positions_from_mt5(
     return reconciled_count
 
 
+def _build_readiness_payload(
+    connector_specs: list[dict[str, Any]],
+    settings: WebhookTradeSettings,
+    allowed_symbols: list[str] | None,
+) -> tuple[int, dict[str, Any]]:
+    symbols = [str(symbol).strip().upper() for symbol in (allowed_symbols or []) if str(symbol).strip()]
+    if not symbols:
+        symbols = sorted(str(symbol).upper() for symbol in (settings.symbol_overrides or {}))
+
+    checks: list[dict[str, Any]] = []
+    for connector_spec in connector_specs:
+        account_key = str(connector_spec.get("account_key") or "").strip() or "default"
+        factory = connector_spec.get("factory")
+        if not callable(factory):
+            checks.append({"account": account_key, "ready": False, "reason": "connector_unavailable"})
+            continue
+
+        connector = factory()
+        try:
+            connector.connect()
+            unavailable_symbols = []
+            for symbol in symbols:
+                effective = _resolve_symbol_settings(settings, symbol)
+                broker_symbol = str(effective.get("broker_symbol") or symbol).upper()
+                if connector.get_symbol_price(broker_symbol, side="BUY") <= 0:
+                    unavailable_symbols.append(symbol)
+            checks.append(
+                {
+                    "account": account_key,
+                    "ready": not unavailable_symbols,
+                    "unavailable_symbols": unavailable_symbols,
+                }
+            )
+        except Exception as exc:
+            checks.append({"account": account_key, "ready": False, "reason": str(exc)})
+        finally:
+            connector.shutdown()
+
+    ready = bool(checks) and all(bool(check["ready"]) for check in checks)
+    return (200 if ready else 503), {"status": "ready" if ready else "not_ready", "checks": checks}
+
+
 def start_tradingview_webhook_server(
     host: str,
     port: int,
@@ -1060,8 +1102,17 @@ def start_tradingview_webhook_server(
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            if self.path.rstrip("/") in ("", "/", "/health"):
+            normalized_request_path = self.path.rstrip("/")
+            if normalized_request_path in ("", "/", "/health"):
                 self._send_json(200, {"status": "ok"})
+                return
+            if normalized_request_path == "/ready":
+                status, payload = _build_readiness_payload(
+                    effective_connector_specs,
+                    effective_settings,
+                    allowed_symbols,
+                )
+                self._send_json(status, payload)
                 return
             if _is_sdk_web_language_probe(self.path):
                 self._send_json(200, {"language": "en"})
@@ -1069,8 +1120,16 @@ def start_tradingview_webhook_server(
             self._send_json(404, {"error": "not_found"})
 
         def do_HEAD(self) -> None:
-            if self.path.rstrip("/") in ("", "/", "/health"):
-                self.send_response(200)
+            normalized_request_path = self.path.rstrip("/")
+            if normalized_request_path in ("", "/", "/health", "/ready"):
+                status = 200
+                if normalized_request_path == "/ready":
+                    status, _ = _build_readiness_payload(
+                        effective_connector_specs,
+                        effective_settings,
+                        allowed_symbols,
+                    )
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", "0")
                 self.end_headers()

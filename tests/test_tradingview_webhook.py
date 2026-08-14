@@ -14,6 +14,7 @@ from trading_bot.tradingview_webhook import (
     _as_override_float,
     _as_override_int,
     _build_position_key,
+    _build_readiness_payload,
     _effective_magic_for_interval,
     _effective_position_policy,
     _is_sdk_web_language_probe,
@@ -344,6 +345,24 @@ def test_process_tradingview_signal_retries_unavailable_entry_quote(monkeypatch,
 
     assert result["status"] == "filled"
     assert connector.quote_attempts >= 2
+
+
+def test_readiness_payload_reports_unavailable_mt5_quote(tmp_path):
+    class _UnavailableQuoteConnector(_FakeConnector):
+        def get_symbol_price(self, symbol: str, side: str = "BUY") -> float:
+            return 0.0
+
+    status, payload = _build_readiness_payload(
+        [{"account_key": "main", "factory": _UnavailableQuoteConnector}],
+        _settings(str(tmp_path / "tv_state.db")),
+        ["XAUUSD"],
+    )
+
+    assert status == 503
+    assert payload == {
+        "status": "not_ready",
+        "checks": [{"account": "main", "ready": False, "unavailable_symbols": ["XAUUSD"]}],
+    }
 
 
 def test_process_tradingview_signal_dedupes_per_account_key(tmp_path):
@@ -1049,6 +1068,14 @@ def test_start_webhook_server_handles_http_paths_and_post_outcomes(monkeypatch, 
     resp = conn.getresponse()
     assert resp.status == 200
     assert resp.read() == b""
+
+    conn.request("GET", "/ready")
+    resp = conn.getresponse()
+    assert resp.status == 200
+    assert json.loads(resp.read()) == {
+        "status": "ready",
+        "checks": [{"account": "account_1", "ready": True, "unavailable_symbols": []}],
+    }
 
     conn.request("GET", "/SDK/webLanguage")
     resp = conn.getresponse()
