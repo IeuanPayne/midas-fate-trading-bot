@@ -27,6 +27,8 @@ _INTERVAL_TO_PERIOD = {
     "4h": 240,
     "1d": 1440,
 }
+_ENTRY_PRICE_ATTEMPTS = 3
+_ENTRY_PRICE_RETRY_SECONDS = 0.5
 
 
 @dataclass
@@ -173,6 +175,23 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _get_entry_price(connector: MT5Connector, symbol: str, side: str) -> float:
+    for attempt in range(1, _ENTRY_PRICE_ATTEMPTS + 1):
+        entry_price = connector.get_symbol_price(symbol, side=side)
+        if entry_price > 0:
+            return entry_price
+        if attempt < _ENTRY_PRICE_ATTEMPTS:
+            logger.warning(
+                "TVWebhook quote unavailable; retrying: symbol={} side={} attempt={}/{}",
+                symbol,
+                side,
+                attempt,
+                _ENTRY_PRICE_ATTEMPTS,
+            )
+            time.sleep(_ENTRY_PRICE_RETRY_SECONDS)
+    return 0.0
 
 
 def _is_mt5_invalid_stops_error(exc: Exception) -> bool:
@@ -406,7 +425,7 @@ def process_tradingview_signal(
             "signal_id": signal["signal_id"],
         }
 
-    entry_price = connector.get_symbol_price(broker_symbol, side=side)
+    entry_price = _get_entry_price(connector, broker_symbol, side)
     if entry_price <= 0:
         raise RuntimeError(f"unable to obtain entry price for {symbol} (broker symbol: {broker_symbol})")
 

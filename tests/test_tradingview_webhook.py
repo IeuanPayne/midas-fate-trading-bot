@@ -318,6 +318,34 @@ def test_process_tradingview_signal_retries_without_sltp_on_invalid_stops(tmp_pa
     assert "retcode=10016" in errors[0]["details"]["error"]
 
 
+def test_process_tradingview_signal_retries_unavailable_entry_quote(monkeypatch, tmp_path):
+    class _QuoteRetryConnector(_FakeConnector):
+        def __init__(self):
+            super().__init__()
+            self.quote_attempts = 0
+
+        def get_symbol_price(self, symbol: str, side: str = "BUY") -> float:
+            self.quote_attempts += 1
+            return 0.0 if self.quote_attempts == 1 else 4385.42
+
+    connector = _QuoteRetryConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    signal = {
+        "signal_id": "quote-retry-001",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "5m",
+        "side": "BUY",
+        "timestamp": "2026-08-14T08:15:01Z",
+    }
+    monkeypatch.setattr("trading_bot.tradingview_webhook.time.sleep", lambda _: None)
+
+    result = process_tradingview_signal(connector, signal, settings)
+
+    assert result["status"] == "filled"
+    assert connector.quote_attempts >= 2
+
+
 def test_process_tradingview_signal_dedupes_per_account_key(tmp_path):
     connector = _FakeConnector()
     settings = _settings(str(tmp_path / "tv_state.db"))
