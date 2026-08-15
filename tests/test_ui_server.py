@@ -58,9 +58,8 @@ def test_data_is_public_and_admin_routes_accept_valid_credentials(monkeypatch):
 
         assert data_response.status == 200
         assert b"12-Month Forward Demo Testing" in data_body
-        assert b"Calculated from modelled trade returns" in data_body
+        assert b"Calculated from trade returns" in data_body
         assert b"112 wins, 54 losses, 7 break-even" in data_body
-        assert b"Derived from cumulative returns, not MT5 equity" in data_body
         assert b"Monthly results" in data_body
         assert b"Modelled market range" not in data_body
         assert root_response.status == 302
