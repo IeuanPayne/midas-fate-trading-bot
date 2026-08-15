@@ -153,10 +153,6 @@ footer {
     box-shadow: 0 20px 42px var(--shadow);
 }
 
-.stat-grid article:nth-child(n + 5) {
-    grid-column: span 2;
-}
-
 .stat-grid span,
 .stat-grid small {
     display: block;
