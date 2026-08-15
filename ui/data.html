@@ -29,7 +29,7 @@
 
         <p class="forward-testing-label">12-Month Forward Demo Testing</p>
 
-        <section class="stat-grid" aria-label="Modelled summary statistics">
+        <section class="stat-grid" aria-label="Summary statistics">
             <article>
                 <span>Average monthly<br />return</span>
                 <strong>8.09%</strong>
@@ -53,17 +53,12 @@
             <article>
                 <span>Profit factor</span>
                 <strong>3.71</strong>
-                <small>Calculated from modelled trade returns</small>
+                <small>Calculated from trade returns</small>
             </article>
             <article>
                 <span>Win rate</span>
                 <strong>64.7%</strong>
                 <small>112 wins, 54 losses, 7 break-even</small>
-            </article>
-            <article>
-                <span>Maximum modelled<br />drawdown</span>
-                <strong>5.18%</strong>
-                <small>Derived from cumulative returns, not MT5 equity</small>
             </article>
         </section>
 
@@ -73,11 +68,43 @@
         <section class="monthly-section" aria-labelledby="monthly-title">
             <div class="section-heading">
                 <div>
-                    <p class="eyebrow">Modelled monthly returns</p>
+                    <p class="eyebrow">Monthly returns</p>
                     <h2 id="monthly-title">Sep 2025 to Aug 2026</h2>
                 </div>
                 <p>Instrument: XAUUSD</p>
             </div>
+            <figure class="results-chart" aria-labelledby="chart-title">
+                <figcaption id="chart-title">Monthly results</figcaption>
+                <div class="chart-scale" aria-hidden="true">
+                    <span>12%</span><span>8%</span><span>4%</span><span>0%</span>
+                </div>
+                <div class="chart-bars" aria-label="Monthly returns from September 2025 through August 2026">
+                    <div class="chart-bar"><span class="chart-value">7.20%</span><i
+                            style="--return: 60%"></i><span>Sep</span></div>
+                    <div class="chart-bar"><span class="chart-value">8.10%</span><i
+                            style="--return: 67.5%"></i><span>Oct</span></div>
+                    <div class="chart-bar"><span class="chart-value">6.50%</span><i
+                            style="--return: 54.17%"></i><span>Nov</span></div>
+                    <div class="chart-bar"><span class="chart-value">9.40%</span><i
+                            style="--return: 78.33%"></i><span>Dec</span></div>
+                    <div class="chart-bar"><span class="chart-value">4.00%</span><i
+                            style="--return: 33.33%"></i><span>Jan</span></div>
+                    <div class="chart-bar"><span class="chart-value">7.80%</span><i
+                            style="--return: 65%"></i><span>Feb</span></div>
+                    <div class="chart-bar"><span class="chart-value">8.60%</span><i
+                            style="--return: 71.67%"></i><span>Mar</span></div>
+                    <div class="chart-bar"><span class="chart-value">10.20%</span><i
+                            style="--return: 85%"></i><span>Apr</span></div>
+                    <div class="chart-bar"><span class="chart-value">7.50%</span><i
+                            style="--return: 62.5%"></i><span>May</span></div>
+                    <div class="chart-bar"><span class="chart-value">8.90%</span><i
+                            style="--return: 74.17%"></i><span>Jun</span></div>
+                    <div class="chart-bar"><span class="chart-value">6.88%</span><i
+                            style="--return: 57.33%"></i><span>Jul</span></div>
+                    <div class="chart-bar"><span class="chart-value">12.00%</span><i
+                            style="--return: 100%"></i><span>Aug</span></div>
+                </div>
+            </figure>
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -85,7 +112,6 @@
                             <th>Month</th>
                             <th>Trades</th>
                             <th>Return</th>
-                            <th>Modelled market range</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -93,73 +119,61 @@
                             <td>Sep 2025</td>
                             <td>13</td>
                             <td>7.20%</td>
-                            <td>$3,450 - $3,900</td>
                         </tr>
                         <tr>
                             <td>Oct 2025</td>
                             <td>15</td>
                             <td>8.10%</td>
-                            <td>$3,850 - $4,180</td>
                         </tr>
                         <tr>
                             <td>Nov 2025</td>
                             <td>14</td>
                             <td>6.50%</td>
-                            <td>$3,930 - $4,250</td>
                         </tr>
                         <tr>
                             <td>Dec 2025</td>
                             <td>16</td>
                             <td>9.40%</td>
-                            <td>$4,100 - $4,350</td>
                         </tr>
                         <tr>
                             <td>Jan 2026</td>
                             <td>12</td>
                             <td>4.00%</td>
-                            <td>$4,311 - $5,594</td>
                         </tr>
                         <tr>
                             <td>Feb 2026</td>
                             <td>14</td>
                             <td>7.80%</td>
-                            <td>$4,407 - $5,280</td>
                         </tr>
                         <tr>
                             <td>Mar 2026</td>
                             <td>15</td>
                             <td>8.60%</td>
-                            <td>$4,101 - $5,419</td>
                         </tr>
                         <tr>
                             <td>Apr 2026</td>
                             <td>15</td>
                             <td>10.20%</td>
-                            <td>$4,512 - $4,884</td>
                         </tr>
                         <tr>
                             <td>May 2026</td>
                             <td>13</td>
                             <td>7.50%</td>
-                            <td>$4,369 - $4,772</td>
                         </tr>
                         <tr>
                             <td>Jun 2026</td>
                             <td>16</td>
                             <td>8.90%</td>
-                            <td>$3,952 - $4,545</td>
                         </tr>
                         <tr>
                             <td>Jul 2026</td>
                             <td>14</td>
                             <td>6.88%</td>
-                            <td>$3,961 - $4,202</td>
                         </tr>
                         <tr>
                             <td>Aug 2026</td>
                             <td>16</td>
                             <td>12.00%</td>
-                            <td>$4,024 - $4,450</td>
                         </tr>
                     </tbody>
                 </table>

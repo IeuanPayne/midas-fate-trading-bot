@@ -234,6 +234,75 @@ footer {
     font: .88rem Inter, "Segoe UI", sans-serif;
 }
 
+.results-chart {
+    position: relative;
+    margin: 20px 0 24px;
+    padding: 18px 18px 14px 48px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+}
+
+.results-chart figcaption {
+    margin-bottom: 16px;
+    color: var(--text);
+    font-size: .95rem;
+    font-weight: 700;
+}
+
+.chart-scale {
+    position: absolute;
+    top: 50px;
+    bottom: 44px;
+    left: 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: .7rem;
+}
+
+.chart-bars {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(38px, 1fr));
+    gap: 10px;
+    height: 230px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+    background: repeating-linear-gradient(to top, transparent 0, transparent 56px, rgba(255, 255, 255, 0.08) 57px);
+}
+
+.chart-bar {
+    display: grid;
+    grid-template-rows: 20px 1fr 20px;
+    align-items: end;
+    min-width: 0;
+    text-align: center;
+}
+
+.chart-value,
+.chart-bar>span:last-child {
+    color: var(--muted);
+    font-size: .7rem;
+    white-space: nowrap;
+}
+
+.chart-bar i {
+    display: block;
+    width: min(34px, 78%);
+    height: var(--return);
+    margin: 0 auto;
+    border-radius: 7px 7px 2px 2px;
+    background: linear-gradient(180deg, var(--primary), var(--accent));
+    box-shadow: 0 0 18px rgba(126, 240, 191, 0.18);
+}
+
+.results-chart>p {
+    margin: 12px 0 0;
+    color: var(--muted);
+    font-size: .78rem;
+    line-height: 1.4;
+}
+
 .table-wrap {
     overflow-x: auto;
 }
@@ -317,6 +386,15 @@ footer {
 
     .section-heading>p {
         margin-top: 6px;
+    }
+
+    .results-chart {
+        padding-left: 40px;
+        overflow-x: auto;
+    }
+
+    .chart-bars {
+        min-width: 560px;
     }
 
     .stat-grid {
