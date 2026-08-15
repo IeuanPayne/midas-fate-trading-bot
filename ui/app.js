@@ -4,9 +4,6 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
     maximumFractionDigits: 2,
 });
 
-const AUTH_USERNAME = 'admin';
-const AUTH_PASSWORD = 'MidasFate2026!';
-
 function formatCurrency(value) {
     const amount = Number(value || 0);
     return currencyFormatter.format(amount);
@@ -23,24 +20,6 @@ function formatDate(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
     return date.toLocaleString();
-}
-
-function isAuthenticated() {
-    return sessionStorage.getItem('midasfate-auth') === 'true';
-}
-
-function setAuthenticated(value) {
-    sessionStorage.setItem('midasfate-auth', value ? 'true' : 'false');
-}
-
-function showLogin() {
-    document.getElementById('loginScreen').classList.remove('hidden');
-    document.getElementById('dashboardShell').classList.add('hidden');
-}
-
-function showDashboard() {
-    document.getElementById('loginScreen').classList.add('hidden');
-    document.getElementById('dashboardShell').classList.remove('hidden');
 }
 
 function renderActivity(activity) {
@@ -62,12 +41,6 @@ function renderActivity(activity) {
 }
 
 async function loadDashboard() {
-    if (!isAuthenticated()) {
-        showLogin();
-        return;
-    }
-    showDashboard();
-
     try {
         const response = await fetch('/api/dashboard');
         if (!response.ok) {
@@ -169,34 +142,7 @@ function renderRows(tableId, rows, fields) {
     }).join('');
 }
 
-function handleLogin(event) {
-    event.preventDefault();
-    const username = document.getElementById('usernameInput').value.trim();
-    const password = document.getElementById('passwordInput').value;
-    const error = document.getElementById('loginError');
-
-    if (username === AUTH_USERNAME && password === AUTH_PASSWORD) {
-        setAuthenticated(true);
-        error.textContent = '';
-        loadDashboard();
-        return;
-    }
-
-    error.textContent = 'Invalid username or password';
-}
-
-function handleLogout() {
-    setAuthenticated(false);
-    document.getElementById('passwordInput').value = '';
-    showLogin();
-}
-
 window.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('loginForm').addEventListener('submit', handleLogin);
-    document.getElementById('logoutButton').addEventListener('click', handleLogout);
-    if (isAuthenticated()) {
-        showDashboard();
-    }
     loadDashboard();
     setInterval(loadDashboard, 15000);
 });

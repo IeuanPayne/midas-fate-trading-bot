@@ -22,6 +22,7 @@ This directory contains a production-oriented deployment layout for the trading 
 
 ## Security notes
 
-- Put the UI behind authentication.
+- Set `BOT_UI_ADMIN_USERNAME` and `BOT_UI_ADMIN_PASSWORD` in the UI service environment. `/admin` and `/api/dashboard` use HTTP Basic authentication and deny access when either value is unset.
+- `/data` is intentionally public and only displays the supplied modelled performance summary; it does not expose dashboard or MT5 data.
 - Restrict the restart endpoint to a trusted admin token.
 - Do not expose raw secrets in the web UI.
