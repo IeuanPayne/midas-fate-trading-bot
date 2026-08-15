@@ -5,65 +5,76 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MIDAS Performance Data</title>
-    <link rel="stylesheet" href="data.css?v=20260815-chart-1" />
+    <link rel="stylesheet" href="data.css?v=20260815-report-2" />
 </head>
 
 <body>
     <main class="report-shell">
         <header class="report-header">
             <div class="brand">
-                <img src="assets/MidasFateLogo.png" alt="MidasFate logo" />
+                <img src="assets/MidasLogo.jpeg" alt="Midas logo" />
                 <div>
-                    <p>MIDAS / PERFORMANCE RECORD</p>
-                    <h1>Midas Trading Performance</h1>
-                    <span>Public performance data</span>
+                    <p>MIDAS / SYSTEMATIC TRADING</p>
+                    <strong>Midas Trading Performance</strong>
                 </div>
             </div>
-            <span class="report-status">Public report</span>
+            <nav aria-label="Performance navigation">
+                <a href="#overview">Overview</a>
+                <a href="#performance">Performance</a>
+            </nav>
         </header>
 
-        <section class="report-intro" aria-labelledby="report-title">
-            <p class="eyebrow">05 - Performance record</p>
-            <h1 id="report-title">Twelve months of demo testing.<br />Live validation now underway.</h1>
+        <section class="report-intro" id="overview" aria-labelledby="report-title">
+            <div>
+                <p class="eyebrow">Performance record</p>
+                <h1 id="report-title">A transparent view of MIDAS testing performance.</h1>
+                <p>Monthly results, trade outcomes, and return calculations from the supplied XAUUSD test dataset.</p>
+            </div>
         </section>
 
-        <p class="forward-testing-label">12-Month Forward Demo Testing</p>
+        <section class="performance-overview" id="performance" aria-labelledby="forward-testing-title">
+            <div class="section-title">
+                <p class="eyebrow">12-month forward demo testing</p>
+                <h2 id="forward-testing-title">Performance overview</h2>
+                <p>Sep 2025 to Aug 2026 · XAUUSD · 173 modelled trades</p>
+            </div>
 
-        <section class="stat-grid" aria-label="Summary statistics">
-            <article>
-                <span>Average monthly<br />return</span>
-                <strong>8.09%</strong>
-            </article>
-            <article>
-                <span>Best month</span>
-                <strong>12.00%</strong>
-            </article>
-            <article>
-                <span>Worst month</span>
-                <strong>4.00%</strong>
-            </article>
-            <article>
-                <span>Total trades</span>
-                <strong>173</strong>
-            </article>
-            <article>
-                <span>Simple 12-month<br />return</span>
-                <strong>97.08%</strong>
-            </article>
-            <article>
-                <span>Profit factor</span>
-                <strong>3.71</strong>
-                <small>Calculated from trade returns</small>
-            </article>
-            <article>
-                <span>Win rate</span>
-                <strong>64.7%</strong>
-                <small>112 wins, 54 losses, 7 break-even</small>
-            </article>
+            <div class="stat-grid" aria-label="Summary statistics">
+                <article>
+                    <span>Average monthly<br />return</span>
+                    <strong>8.09%</strong>
+                </article>
+                <article>
+                    <span>Best month</span>
+                    <strong>12.00%</strong>
+                </article>
+                <article>
+                    <span>Worst month</span>
+                    <strong>4.00%</strong>
+                </article>
+                <article>
+                    <span>Total trades</span>
+                    <strong>173</strong>
+                </article>
+                <article>
+                    <span>Simple 12-month<br />return</span>
+                    <strong>97.08%</strong>
+                </article>
+                <article>
+                    <span>Profit factor</span>
+                    <strong>3.71</strong>
+                    <small>Calculated from trade returns</small>
+                </article>
+                <article>
+                    <span>Win rate</span>
+                    <strong>64.7%</strong>
+                    <small>112 wins, 54 losses, 7 break-even</small>
+                </article>
+            </div>
+
+            <p class="performance-summary">The reported 12-month demo-testing period produced an arithmetic average
+                monthly return of 8.09%.</p>
         </section>
-
-        <p class="performance-summary">The reported 12-month demo-testing period produced monthly results on average of
-            a 8.09% return.</p>
 
         <section class="monthly-section" aria-labelledby="monthly-title">
             <div class="section-heading">
@@ -179,6 +190,10 @@
                 </table>
             </div>
         </section>
+
+        <footer>
+            <span>© MIDAS</span>
+        </footer>
     </main>
 </body>
 
