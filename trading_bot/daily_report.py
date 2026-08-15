@@ -9,7 +9,6 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-
 _SIGNAL_TIMESTAMP = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)")
 
 
@@ -65,7 +64,7 @@ def format_daily_report(report: dict[str, Any]) -> str:
     lines = [f"MT5 daily report: {report['date']}"]
     symbols = report["symbols"]
     if not symbols:
-        return "\n".join(lines + ["No recorded signals or errors."])
+        return "\n".join([*lines, "No recorded signals or errors."])
     for symbol, values in symbols.items():
         lines.append(f"{symbol}: filled={values['filled']}")
         for reason, count in values["skipped"].items():

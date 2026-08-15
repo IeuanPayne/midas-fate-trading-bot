@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import base64
-import os
 import threading
 from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
 
 from trading_bot.ui_server import DashboardRequestHandler
-from http.server import ThreadingHTTPServer
 
 
 def _request(server: ThreadingHTTPServer, path: str, authorization: str | None = None):
