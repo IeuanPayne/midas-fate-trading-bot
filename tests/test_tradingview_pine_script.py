@@ -59,6 +59,27 @@ def test_pine_script_plots_anchor_band_with_active_colors():
     assert "fill(pAnchorHigh, pAnchorClose, color=showAnchorBand ? color.new(activeAnchorCloseColor, anchorFillTransparency) : na, fillgaps=true)" in source
 
 
+def test_pine_script_requires_minimum_breakout_push_before_arming_retest():
+    source = _pine_source()
+
+    assert 'minBreakoutPips = input.float(40.0, "Min Breakout Distance (pips)", minval=0.0' in source
+    assert 'breakoutPipMode = input.string("Auto", "Pip Size Mode", options=["Auto", "Manual"])' in source
+    assert 'pipSize = breakoutPipMode == "Manual" ? manualPipSize : syminfo.mintick * 10' in source
+    assert "minBreakoutDistance = minBreakoutPips * pipSize" in source
+
+    # Spec v2 arms only after the break pushes clear of the anchor channel
+    assert "if high - specTop >= minBreakoutDistance" in source
+    assert "if specBot - low >= minBreakoutDistance" in source
+    assert 'specPendingBreak := "BULL"' in source
+    assert 'specPendingBreak := "BEAR"' in source
+
+    # Continuation mode uses the same displacement gate
+    assert "pushedUp = high - chTop >= minBreakoutDistance" in source
+    assert "pushedDown = chBot - low >= minBreakoutDistance" in source
+    assert 'breakoutUp := contPendingBreak == "UP" and pushedUp' in source
+    assert 'breakoutDown := contPendingBreak == "DOWN" and pushedDown' in source
+
+
 def test_pine_script_long_and_short_alert_payloads_are_valid_json_templates():
     source = _pine_source()
     payloads = re.findall(r"alertcondition\([^\n]+message='([^']+)'\)", source)
