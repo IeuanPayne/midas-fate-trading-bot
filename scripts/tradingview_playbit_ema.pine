@@ -103,9 +103,9 @@ if barstate.isconfirmed
         touchedEma = low <= touchEma and high >= touchEma
         referenceLine = touchEma
 
-        // Arm a direction only once price has pushed clear of the anchor band by minBreakoutPips
-        pushedAboveBand = high - anchorBandTop >= minBreakoutDistance
-        pushedBelowBand = anchorBandBottom - low >= minBreakoutDistance
+        // Arm a direction only once price has closed through the band and pushed minBreakoutPips clear of it
+        pushedAboveBand = close > anchorBandTop and high - anchorBandTop >= minBreakoutDistance
+        pushedBelowBand = close < anchorBandBottom and anchorBandBottom - low >= minBreakoutDistance
 
         // Clock starts at the break and keeps running while price stays extended
         if pushedAboveBand and touchArmedSide != "BULL"

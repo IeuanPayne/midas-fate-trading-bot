@@ -84,8 +84,8 @@ def test_pine_script_touch_mode_requires_directional_breakout_arm():
     source = _pine_source()
 
     assert 'touchRequireBreakout = input.bool(true, "Touch Mode: Require Breakout Push"' in source
-    assert "pushedAboveBand = high - anchorBandTop >= minBreakoutDistance" in source
-    assert "pushedBelowBand = anchorBandBottom - low >= minBreakoutDistance" in source
+    assert "pushedAboveBand = close > anchorBandTop and high - anchorBandTop >= minBreakoutDistance" in source
+    assert "pushedBelowBand = close < anchorBandBottom and anchorBandBottom - low >= minBreakoutDistance" in source
     assert 'if pushedAboveBand and touchArmedSide != "BULL"' in source
     assert 'else if pushedBelowBand and touchArmedSide != "BEAR"' in source
     assert 'longAllowed = not touchRequireBreakout or touchArmedSide == "BULL"' in source
