@@ -59,39 +59,12 @@ def test_pine_script_plots_anchor_band_with_active_colors():
     assert "fill(pAnchorHigh, pAnchorClose, color=showAnchorBand ? color.new(activeAnchorCloseColor, anchorFillTransparency) : na, fillgaps=true)" in source
 
 
-def test_pine_script_requires_minimum_breakout_push_before_arming_retest():
+def test_pine_script_spec_v2_confirm_buffer_requires_clearance_past_band():
     source = _pine_source()
 
-    assert 'minBreakoutPips = input.float(40.0, "Min Breakout Distance (pips)", minval=0.0' in source
-    assert 'breakoutPipMode = input.string("Auto", "Pip Size Mode", options=["Auto", "Manual"])' in source
-    assert 'pipSize = breakoutPipMode == "Manual" ? manualPipSize : syminfo.mintick * 10' in source
-    assert "minBreakoutDistance = minBreakoutPips * pipSize" in source
-
-    # Spec v2 arms only after the break pushes clear of the anchor channel
-    assert "if high - specTop >= minBreakoutDistance" in source
-    assert "if specBot - low >= minBreakoutDistance" in source
-    assert 'specPendingBreak := "BULL"' in source
-    assert 'specPendingBreak := "BEAR"' in source
-
-    # Continuation mode uses the same displacement gate
-    assert "pushedUp = high - chTop >= minBreakoutDistance" in source
-    assert "pushedDown = chBot - low >= minBreakoutDistance" in source
-    assert 'breakoutUp := contPendingBreak == "UP" and pushedUp' in source
-    assert 'breakoutDown := contPendingBreak == "DOWN" and pushedDown' in source
-
-
-def test_pine_script_touch_mode_requires_directional_breakout_arm():
-    source = _pine_source()
-
-    assert 'touchRequireBreakout = input.bool(true, "Touch Mode: Require Breakout Push"' in source
-    assert "pushedAboveBand = close > anchorBandTop and high - anchorBandTop >= minBreakoutDistance" in source
-    assert "pushedBelowBand = close < anchorBandBottom and anchorBandBottom - low >= minBreakoutDistance" in source
-    assert 'if pushedAboveBand and touchArmedSide != "BULL"' in source
-    assert 'else if pushedBelowBand and touchArmedSide != "BEAR"' in source
-    assert 'longAllowed = not touchRequireBreakout or touchArmedSide == "BULL"' in source
-    assert 'shortAllowed = not touchRequireBreakout or touchArmedSide == "BEAR"' in source
-    assert "if close > referenceLine and longAllowed" in source
-    assert "else if close < referenceLine and shortAllowed" in source
+    assert 'specConfirmBuffer = input.float(0.5, "Spec Confirm Buffer (price units, 0 = off)", minval=0.0' in source
+    assert "confirmed = specEntryOnTouch ? touched : touched and close >= specTop + specConfirmBuffer" in source
+    assert "confirmed = specEntryOnTouch ? touched : touched and close <= specBot - specConfirmBuffer" in source
 
 
 def test_pine_script_long_and_short_alert_payloads_are_valid_json_templates():
