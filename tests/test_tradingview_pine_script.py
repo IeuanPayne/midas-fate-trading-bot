@@ -80,6 +80,20 @@ def test_pine_script_requires_minimum_breakout_push_before_arming_retest():
     assert 'breakoutDown := contPendingBreak == "DOWN" and pushedDown' in source
 
 
+def test_pine_script_touch_mode_requires_directional_breakout_arm():
+    source = _pine_source()
+
+    assert 'touchRequireBreakout = input.bool(true, "Touch Mode: Require Breakout Push"' in source
+    assert "pushedAboveBand = high - anchorBandTop >= minBreakoutDistance" in source
+    assert "pushedBelowBand = anchorBandBottom - low >= minBreakoutDistance" in source
+    assert 'if pushedAboveBand and touchArmedSide != "BULL"' in source
+    assert 'else if pushedBelowBand and touchArmedSide != "BEAR"' in source
+    assert 'longAllowed = not touchRequireBreakout or touchArmedSide == "BULL"' in source
+    assert 'shortAllowed = not touchRequireBreakout or touchArmedSide == "BEAR"' in source
+    assert "if close > referenceLine and longAllowed" in source
+    assert "else if close < referenceLine and shortAllowed" in source
+
+
 def test_pine_script_long_and_short_alert_payloads_are_valid_json_templates():
     source = _pine_source()
     payloads = re.findall(r"alertcondition\([^\n]+message='([^']+)'\)", source)

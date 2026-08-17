@@ -19,6 +19,7 @@ minBreakoutPips = input.float(40.0, "Min Breakout Distance (pips)", minval=0.0, 
 breakoutPipMode = input.string("Auto", "Pip Size Mode", options=["Auto", "Manual"])
 manualPipSize = input.float(0.0001, "Manual Pip Size", minval=0.0)
 breakoutExpiryBars = input.int(0, "Breakout Push Expiry Bars (0 = off)", minval=0)
+touchRequireBreakout = input.bool(true, "Touch Mode: Require Breakout Push", tooltip="EMA Touch signals only fire after price has pushed Min Breakout Distance clear of the anchor band in the same direction.")
 showAnchorBand = input.bool(true, "Show Anchor EMA Band")
 showBaseEmaChannel = input.bool(false, "Show Base EMA Channel")
 anchorColorMode = input.string("Price Relative", "Anchor Color Mode", options=["Fixed", "Slope", "Price Relative"])
@@ -85,6 +86,8 @@ var string specPendingBreak = "NONE"
 var int specBarsSinceBreak = 0
 var string contPendingBreak = "NONE"
 var int contBarsSinceBreak = 0
+var string touchArmedSide = "NONE"
+var int touchBarsSinceArm = 0
 
 longSignal = false
 shortSignal = false
@@ -99,11 +102,37 @@ if barstate.isconfirmed
     if signalMode == "EMA Touch"
         touchedEma = low <= touchEma and high >= touchEma
         referenceLine = touchEma
+
+        // Arm a direction only once price has pushed clear of the anchor band by minBreakoutPips
+        pushedAboveBand = high - anchorBandTop >= minBreakoutDistance
+        pushedBelowBand = anchorBandBottom - low >= minBreakoutDistance
+
+        // Clock starts at the break and keeps running while price stays extended
+        if pushedAboveBand and touchArmedSide != "BULL"
+            touchArmedSide := "BULL"
+            touchBarsSinceArm := 0
+        else if pushedBelowBand and touchArmedSide != "BEAR"
+            touchArmedSide := "BEAR"
+            touchBarsSinceArm := 0
+        else if touchArmedSide != "NONE"
+            touchBarsSinceArm += 1
+
+        if breakoutExpiryBars > 0 and touchArmedSide != "NONE" and touchBarsSinceArm > breakoutExpiryBars
+            touchArmedSide := "NONE"
+            touchBarsSinceArm := 0
+
+        longAllowed = not touchRequireBreakout or touchArmedSide == "BULL"
+        shortAllowed = not touchRequireBreakout or touchArmedSide == "BEAR"
+
         if touchedEma
-            if close > referenceLine
+            if close > referenceLine and longAllowed
                 longSignal := true
-            else if close < referenceLine
+                touchArmedSide := "NONE"
+                touchBarsSinceArm := 0
+            else if close < referenceLine and shortAllowed
                 shortSignal := true
+                touchArmedSide := "NONE"
+                touchBarsSinceArm := 0
     else if signalMode == "Continuation"
         // Require the break to push clear of the channel by minBreakoutPips before it counts
         pushedUp = high - chTop >= minBreakoutDistance
