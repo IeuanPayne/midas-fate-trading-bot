@@ -15,11 +15,6 @@ touchEmaSource = input.string("Anchor Close", "Touch EMA", options=["EMA1", "EMA
 anchorEmaLen = input.int(200, "Anchor EMA Length", minval=1)
 specRetestExpiryBars = input.int(0, "Spec Retest Expiry Bars (0 = off)", minval=0)
 specEntryOnTouch = input.bool(false, "Spec Entry On Touch")
-minBreakoutPips = input.float(40.0, "Min Breakout Distance (pips)", minval=0.0, tooltip="Price must push this far beyond the channel before a retest entry is armed. Filters consolidation breaks.")
-breakoutPipMode = input.string("Auto", "Pip Size Mode", options=["Auto", "Manual"])
-manualPipSize = input.float(0.0001, "Manual Pip Size", minval=0.0)
-breakoutExpiryBars = input.int(0, "Breakout Push Expiry Bars (0 = off)", minval=0)
-touchRequireBreakout = input.bool(true, "Touch Mode: Require Breakout Push", tooltip="EMA Touch signals only fire after price has pushed Min Breakout Distance clear of the anchor band in the same direction.")
 showAnchorBand = input.bool(true, "Show Anchor EMA Band")
 showBaseEmaChannel = input.bool(false, "Show Base EMA Channel")
 anchorColorMode = input.string("Price Relative", "Anchor Color Mode", options=["Fixed", "Slope", "Price Relative"])
@@ -70,10 +65,6 @@ activeAnchorCloseColor = anchorBull ? anchorCloseColor : anchorBearCloseColor
 anchorBandTop = math.max(anchorHigh, anchorClose)
 anchorBandBottom = math.min(anchorHigh, anchorClose)
 
-// Pip sizing for the breakout displacement filter
-pipSize = breakoutPipMode == "Manual" ? manualPipSize : syminfo.mintick * 10
-minBreakoutDistance = minBreakoutPips * pipSize
-
 // State machine
 var string trend = "NONE"
 var string entryState = "IDLE"
@@ -82,12 +73,6 @@ var bool channelRetestArmed = false
 var string specLastOuterState = "IN_CHANNEL"
 var string specArmedRetest = "NONE"
 var int specBarsSinceArm = 0
-var string specPendingBreak = "NONE"
-var int specBarsSinceBreak = 0
-var string contPendingBreak = "NONE"
-var int contBarsSinceBreak = 0
-var string touchArmedSide = "NONE"
-var int touchBarsSinceArm = 0
 
 longSignal = false
 shortSignal = false
@@ -102,58 +87,14 @@ if barstate.isconfirmed
     if signalMode == "EMA Touch"
         touchedEma = low <= touchEma and high >= touchEma
         referenceLine = touchEma
-
-        // Arm a direction only once price has closed through the band and pushed minBreakoutPips clear of it
-        pushedAboveBand = close > anchorBandTop and high - anchorBandTop >= minBreakoutDistance
-        pushedBelowBand = close < anchorBandBottom and anchorBandBottom - low >= minBreakoutDistance
-
-        // Clock starts at the break and keeps running while price stays extended
-        if pushedAboveBand and touchArmedSide != "BULL"
-            touchArmedSide := "BULL"
-            touchBarsSinceArm := 0
-        else if pushedBelowBand and touchArmedSide != "BEAR"
-            touchArmedSide := "BEAR"
-            touchBarsSinceArm := 0
-        else if touchArmedSide != "NONE"
-            touchBarsSinceArm += 1
-
-        if breakoutExpiryBars > 0 and touchArmedSide != "NONE" and touchBarsSinceArm > breakoutExpiryBars
-            touchArmedSide := "NONE"
-            touchBarsSinceArm := 0
-
-        longAllowed = not touchRequireBreakout or touchArmedSide == "BULL"
-        shortAllowed = not touchRequireBreakout or touchArmedSide == "BEAR"
-
         if touchedEma
-            if close > referenceLine and longAllowed
+            if close > referenceLine
                 longSignal := true
-                touchArmedSide := "NONE"
-                touchBarsSinceArm := 0
-            else if close < referenceLine and shortAllowed
+            else if close < referenceLine
                 shortSignal := true
-                touchArmedSide := "NONE"
-                touchBarsSinceArm := 0
     else if signalMode == "Continuation"
-        // Require the break to push clear of the channel by minBreakoutPips before it counts
-        pushedUp = high - chTop >= minBreakoutDistance
-        pushedDown = chBot - low >= minBreakoutDistance
-
-        if bullStack and close > chTop
-            contBarsSinceBreak := contPendingBreak == "UP" ? contBarsSinceBreak + 1 : 0
-            contPendingBreak := "UP"
-        else if bearStack and close < chBot
-            contBarsSinceBreak := contPendingBreak == "DOWN" ? contBarsSinceBreak + 1 : 0
-            contPendingBreak := "DOWN"
-        else if close <= chTop and close >= chBot
-            contPendingBreak := "NONE"
-            contBarsSinceBreak := 0
-
-        if breakoutExpiryBars > 0 and contPendingBreak != "NONE" and contBarsSinceBreak > breakoutExpiryBars
-            contPendingBreak := "NONE"
-            contBarsSinceBreak := 0
-
-        breakoutUp := contPendingBreak == "UP" and pushedUp
-        breakoutDown := contPendingBreak == "DOWN" and pushedDown
+        breakoutUp := bullStack and close > chTop
+        breakoutDown := bearStack and close < chBot
 
         retestUp := trend == "UP" and low <= chTop and close >= chBot
         retestDown := trend == "DOWN" and high >= chBot and close <= chTop
@@ -208,40 +149,12 @@ if barstate.isconfirmed
 
         if specState != "IN_CHANNEL" and specState != specLastOuterState
             if specLastOuterState == "BELOW" and specState == "ABOVE"
-                specPendingBreak := "BULL"
-                specBarsSinceBreak := 0
-            else if specLastOuterState == "ABOVE" and specState == "BELOW"
-                specPendingBreak := "BEAR"
-                specBarsSinceBreak := 0
-            specLastOuterState := specState
-
-        // Only arm the retest once the break has pushed minBreakoutPips clear of the channel
-        if specPendingBreak == "BULL"
-            if high - specTop >= minBreakoutDistance
                 specArmedRetest := "BULL"
                 specBarsSinceArm := 0
-                specPendingBreak := "NONE"
-                specBarsSinceBreak := 0
-            else if specState == "BELOW"
-                specPendingBreak := "NONE"
-                specBarsSinceBreak := 0
-            else
-                specBarsSinceBreak += 1
-        else if specPendingBreak == "BEAR"
-            if specBot - low >= minBreakoutDistance
+            else if specLastOuterState == "ABOVE" and specState == "BELOW"
                 specArmedRetest := "BEAR"
                 specBarsSinceArm := 0
-                specPendingBreak := "NONE"
-                specBarsSinceBreak := 0
-            else if specState == "ABOVE"
-                specPendingBreak := "NONE"
-                specBarsSinceBreak := 0
-            else
-                specBarsSinceBreak += 1
-
-        if breakoutExpiryBars > 0 and specPendingBreak != "NONE" and specBarsSinceBreak > breakoutExpiryBars
-            specPendingBreak := "NONE"
-            specBarsSinceBreak := 0
+            specLastOuterState := specState
 
         if specArmedRetest == "BULL"
             touched = low <= specTop
