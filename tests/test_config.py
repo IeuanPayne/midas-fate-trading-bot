@@ -32,6 +32,7 @@ def _set_valid_runtime_constants(monkeypatch):
     monkeypatch.setattr(config, "MT5_SIGNAL_MODEL", "ema200_retest")
     monkeypatch.setattr(config, "MT5_RETEST_EXPIRY_BARS", 0)
     monkeypatch.setattr(config, "TV_POSITION_POLICY", "single_global")
+    monkeypatch.setattr(config, "TV_TRADE_COOLDOWN_MINUTES", 0.0)
     monkeypatch.setattr(config, "TV_WEBHOOK_PORT", 8080)
     monkeypatch.setattr(config, "BINANCE_TESTNET", True)
     monkeypatch.setattr(config, "ALLOW_LIVE_TRADING", False)
@@ -142,6 +143,16 @@ def test_validate_runtime_args_rejects_policy_and_port(monkeypatch):
         assert False, "expected ValueError"
     except ValueError as exc:
         assert "TV_WEBHOOK_PORT" in str(exc)
+
+
+def test_validate_runtime_args_rejects_negative_trade_cooldown(monkeypatch):
+    _set_valid_runtime_constants(monkeypatch)
+    monkeypatch.setattr(config, "TV_TRADE_COOLDOWN_MINUTES", -1.0)
+    try:
+        config.validate_runtime_args(mode="paper", order_pct=0.1, stop_pips=0.7)
+        assert False, "expected ValueError"
+    except ValueError as exc:
+        assert "TV_TRADE_COOLDOWN_MINUTES" in str(exc)
 
 
 def test_validate_runtime_args_rejects_invalid_signal_model_and_session(monkeypatch):

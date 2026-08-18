@@ -16,6 +16,8 @@ anchorEmaLen = input.int(200, "Anchor EMA Length", minval=1)
 specRetestExpiryBars = input.int(0, "Spec Retest Expiry Bars (0 = off)", minval=0)
 specEntryOnTouch = input.bool(false, "Spec Entry On Touch")
 specConfirmBuffer = input.float(0.5, "Spec Confirm Buffer (price units, 0 = off)", minval=0.0, step=0.01)
+specChopFilterLookback = input.int(20, "Chop Filter Lookback Bars", minval=1)
+specChopFilterMinSlope = input.float(0.0, "Chop Filter Min Anchor Slope (price units, 0 = off)", minval=0.0, step=0.01)
 showAnchorBand = input.bool(true, "Show Anchor EMA Band")
 showBaseEmaChannel = input.bool(false, "Show Base EMA Channel")
 anchorColorMode = input.string("Price Relative", "Anchor Color Mode", options=["Fixed", "Slope", "Price Relative"])
@@ -65,6 +67,9 @@ activeAnchorHighColor = anchorBull ? anchorHighColor : anchorBearHighColor
 activeAnchorCloseColor = anchorBull ? anchorCloseColor : anchorBearCloseColor
 anchorBandTop = math.max(anchorHigh, anchorClose)
 anchorBandBottom = math.min(anchorHigh, anchorClose)
+// Distance the anchor EMA has moved over the lookback window; low values mean the market is ranging, not trending
+specAnchorSlopeDistance = math.abs(anchorClose - nz(anchorClose[specChopFilterLookback], anchorClose))
+specIsTrending = specChopFilterMinSlope <= 0 or specAnchorSlopeDistance >= specChopFilterMinSlope
 
 // State machine
 var string trend = "NONE"
@@ -149,13 +154,19 @@ if barstate.isconfirmed
         specState = close > specTop ? "ABOVE" : close < specBot ? "BELOW" : "IN_CHANNEL"
 
         if specState != "IN_CHANNEL" and specState != specLastOuterState
-            if specLastOuterState == "BELOW" and specState == "ABOVE"
-                specArmedRetest := "BULL"
-                specBarsSinceArm := 0
+            if specLastOuterState == "IN_CHANNEL"
+                specLastOuterState := specState
+            else if specLastOuterState == "BELOW" and specState == "ABOVE"
+                // Only advance the reference side once trending; otherwise keep retrying this arm on the next bar
+                if specIsTrending
+                    specArmedRetest := "BULL"
+                    specBarsSinceArm := 0
+                    specLastOuterState := specState
             else if specLastOuterState == "ABOVE" and specState == "BELOW"
-                specArmedRetest := "BEAR"
-                specBarsSinceArm := 0
-            specLastOuterState := specState
+                if specIsTrending
+                    specArmedRetest := "BEAR"
+                    specBarsSinceArm := 0
+                    specLastOuterState := specState
 
         if specArmedRetest == "BULL"
             touched = low <= specTop

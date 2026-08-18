@@ -67,6 +67,7 @@ from .config import (
     TV_ALLOWED_TIMEFRAMES,
     TV_POSITION_POLICY,
     TV_SYMBOL_OVERRIDES,
+    TV_TRADE_COOLDOWN_MINUTES,
     TV_WEBHOOK_ASYNC_ACK,
     TV_WEBHOOK_ASYNC_QUEUE_SIZE,
     TV_WEBHOOK_ASYNC_WORKERS,
@@ -205,6 +206,7 @@ def _log_tv_webhook_startup_config(
         args.trail_min_step_atr,
     )
     logger.info("TVWebhook position policy: {}", settings.position_policy)
+    logger.info("TVWebhook trade cooldown minutes: {}", settings.trade_cooldown_minutes)
     logger.info(
         "TVWebhook position mode: single_position={} allow_multiple_positions={}",
         not args.allow_multiple_positions,
@@ -418,6 +420,7 @@ def main():
         choices=["single_global", "single_timeframe", "allow_multiple"],
         default=TV_POSITION_POLICY,
     )
+    parser.add_argument("--tv-trade-cooldown-minutes", type=float, default=TV_TRADE_COOLDOWN_MINUTES)
     parser.add_argument("--tv-staged-exit", action=argparse.BooleanOptionalAction, default=MT5_STAGED_EXIT_ENABLED)
     parser.add_argument("--tv-staged-be-trigger-pips", type=float, default=MT5_STAGED_BE_TRIGGER_PIPS)
     parser.add_argument("--tv-staged-be-offset-pips", type=float, default=MT5_STAGED_BE_OFFSET_PIPS)
@@ -583,6 +586,7 @@ def main():
             fixed_lot=args.fixed_lot,
             position_policy=args.tv_position_policy,
             symbol_overrides=tv_symbol_overrides,
+            trade_cooldown_minutes=args.tv_trade_cooldown_minutes,
         )
 
         _log_tv_webhook_startup_config(args, settings, accounts=accounts)

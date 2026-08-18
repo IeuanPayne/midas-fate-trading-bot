@@ -132,6 +132,7 @@ TV_ALLOWED_TIMEFRAMES = _as_csv_list(os.getenv("TV_ALLOWED_TIMEFRAMES"))
 TV_ALLOWED_SOURCE_IPS = _as_csv_list(os.getenv("TV_ALLOWED_SOURCE_IPS"))
 TV_POSITION_POLICY = os.getenv("TV_POSITION_POLICY", "single_global").strip().lower()
 TV_SYMBOL_OVERRIDES = _as_json_dict(os.getenv("TV_SYMBOL_OVERRIDES"))
+TV_TRADE_COOLDOWN_MINUTES = _as_float(os.getenv("TV_TRADE_COOLDOWN_MINUTES"), default=0.0)
 
 # Alerting settings
 ALERTS_ENABLED = _as_bool(os.getenv("ALERTS_ENABLED", "False"), default=False)
@@ -285,6 +286,8 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
         raise ValueError("MT5_RETEST_EXPIRY_BARS must be >= 0")
     if TV_POSITION_POLICY not in ("single_global", "single_timeframe", "allow_multiple"):
         raise ValueError("TV_POSITION_POLICY must be one of: single_global, single_timeframe, allow_multiple")
+    if TV_TRADE_COOLDOWN_MINUTES < 0:
+        raise ValueError("TV_TRADE_COOLDOWN_MINUTES must be >= 0")
     if TV_WEBHOOK_PORT <= 0 or TV_WEBHOOK_PORT > 65535:
         raise ValueError("TV_WEBHOOK_PORT must be in 1..65535")
     if TV_WEBHOOK_ASYNC_WORKERS <= 0:
@@ -373,6 +376,7 @@ def build_runtime_config_snapshot(args: Any) -> dict[str, str]:
         "TV_ALLOWED_SOURCE_IPS": _as_text(tv_allowed_source_ips),
         "TV_POSITION_POLICY": _as_text(getattr(args, "tv_position_policy", TV_POSITION_POLICY)),
         "TV_SYMBOL_OVERRIDES": _as_text(tv_symbol_overrides),
+        "TV_TRADE_COOLDOWN_MINUTES": _as_text(getattr(args, "tv_trade_cooldown_minutes", TV_TRADE_COOLDOWN_MINUTES)),
         "ALERTS_ENABLED": _as_text(ALERTS_ENABLED),
         "ALERT_SMS_PROVIDER": _as_text(ALERT_SMS_PROVIDER),
         "ALERT_PHONE_TO": _as_text(ALERT_PHONE_TO),

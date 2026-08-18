@@ -469,6 +469,64 @@ def test_process_tradingview_signal_allows_entry_when_position_open_if_enabled(t
     assert len(connector.orders) == 1
 
 
+def test_process_tradingview_signal_cooldown_blocks_rapid_reentry(tmp_path):
+    connector = _FakeConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    settings.trade_cooldown_minutes = 30.0
+    first_signal = {
+        "signal_id": "cooldown-long",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "5m",
+        "side": "BUY",
+        "timestamp": "2026-07-16T10:00:00Z",
+    }
+    second_signal = {
+        "signal_id": "cooldown-short",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "5m",
+        "side": "SELL",
+        "timestamp": "2026-07-16T10:05:00Z",
+    }
+
+    first = process_tradingview_signal(connector, first_signal, settings)
+    second = process_tradingview_signal(connector, second_signal, settings)
+
+    assert first["status"] == "filled"
+    assert second["status"] == "skipped"
+    assert second["reason"] == "trade_cooldown"
+    assert len(connector.orders) == 1
+
+
+def test_process_tradingview_signal_cooldown_disabled_by_default(tmp_path):
+    connector = _FakeConnector()
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    first_signal = {
+        "signal_id": "no-cooldown-long",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "5m",
+        "side": "BUY",
+        "timestamp": "2026-07-16T10:00:00Z",
+    }
+    second_signal = {
+        "signal_id": "no-cooldown-short",
+        "strategy_id": "playbit",
+        "symbol": "XAUUSD",
+        "timeframe": "5m",
+        "side": "SELL",
+        "timestamp": "2026-07-16T10:05:00Z",
+    }
+
+    first = process_tradingview_signal(connector, first_signal, settings)
+    second = process_tradingview_signal(connector, second_signal, settings)
+
+    assert first["status"] == "filled"
+    assert second["status"] == "filled"
+    assert len(connector.orders) == 2
+
+
 def test_process_tradingview_signal_stores_staged_exit_state(tmp_path):
     connector = _FakeConnector()
     settings = _staged_settings(str(tmp_path / "tv_state.db"))

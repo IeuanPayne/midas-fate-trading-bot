@@ -68,6 +68,7 @@ class WebhookTradeSettings:
     async_queue_size: int = 500
     allow_multiple_positions: bool = False
     position_policy: str = "single_global"
+    trade_cooldown_minutes: float = 0.0
     symbol_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -350,6 +351,30 @@ def process_tradingview_signal(
 
     if state_store.is_signal_processed(scoped_signal_symbol, signal_key):
         return {"status": "duplicate", "signal_id": signal["signal_id"]}
+
+    cooldown_minutes = float(settings.trade_cooldown_minutes or 0.0)
+    if cooldown_minutes > 0:
+        cooldown_key = f"trade_cooldown:{scoped_position_key}"
+        cooldown_state = state_store.get_runtime_state(cooldown_key)
+        last_trade_at = str((cooldown_state or {}).get("last_trade_at") or "").strip()
+        if last_trade_at:
+            try:
+                elapsed_minutes = (datetime.now(timezone.utc) - datetime.fromisoformat(last_trade_at)).total_seconds() / 60.0
+            except ValueError:
+                elapsed_minutes = cooldown_minutes
+            if elapsed_minutes < cooldown_minutes:
+                logger.info(
+                    "TVWebhook signal skipped: reason=trade_cooldown symbol={} broker_symbol={} timeframe={} side={} signal_id={} cooldown_minutes={} elapsed_minutes={:.2f}",
+                    symbol,
+                    broker_symbol,
+                    timeframe,
+                    side,
+                    signal["signal_id"],
+                    cooldown_minutes,
+                    elapsed_minutes,
+                )
+                state_store.mark_signal_processed(scoped_signal_symbol, signal_key, {"action": "skipped", "reason": "trade_cooldown"})
+                return {"status": "skipped", "reason": "trade_cooldown", "signal_id": signal["signal_id"]}
 
     position = None
     if position_policy == "single_global":
@@ -642,6 +667,8 @@ def process_tradingview_signal(
 
     state_store.set_position(scoped_position_key, position_state)
     state_store.mark_signal_processed(scoped_signal_symbol, signal_key, {"action": side.lower(), "qty": volume})
+    if cooldown_minutes > 0:
+        state_store.set_runtime_state(f"trade_cooldown:{scoped_position_key}", {"last_trade_at": _utc_now_iso()})
 
     logger.info(
         "TradingView signal executed: symbol={} broker_symbol={} timeframe={} side={} volume={} entry={} sl={} tp={} strategy_id={} signal_id={} magic={} pip_size={} sl_pips={} tp_pips={} risk_pct={} fixed_lot={}",

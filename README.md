@@ -337,6 +337,7 @@ When `MT5_ACCOUNTS` is set, both `mt5` mode and `tv-webhook` mode will fan out a
 | `TV_ALLOWED_TIMEFRAMES` | empty list | CSV allowlist |
 | `TV_ALLOWED_SOURCE_IPS` | empty list | CSV IP/CIDR allowlist |
 | `TV_POSITION_POLICY` | `single_global` | `single_global`, `single_timeframe`, `allow_multiple` |
+| `TV_TRADE_COOLDOWN_MINUTES` | `0` | Minimum minutes between trades opened for the same symbol/timeframe scope (0 = off) |
 
 ## Windows VPS: Auto Start + Weekend Reboot
 
