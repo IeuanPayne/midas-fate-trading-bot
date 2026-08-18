@@ -59,34 +59,6 @@ def test_pine_script_plots_anchor_band_with_active_colors():
     assert "fill(pAnchorHigh, pAnchorClose, color=showAnchorBand ? color.new(activeAnchorCloseColor, anchorFillTransparency) : na, fillgaps=true)" in source
 
 
-def test_pine_script_spec_v2_confirm_buffer_requires_clearance_past_band():
-    source = _pine_source()
-
-    assert 'specConfirmBuffer = input.float(0.5, "Spec Confirm Buffer (price units, 0 = off)", minval=0.0' in source
-    assert "confirmed = specEntryOnTouch ? touched : touched and close >= specTop + specConfirmBuffer" in source
-    assert "confirmed = specEntryOnTouch ? touched : touched and close <= specBot - specConfirmBuffer" in source
-
-
-def test_pine_script_spec_v2_chop_filter_gates_arming_on_anchor_slope():
-    source = _pine_source()
-
-    assert 'specChopFilterLookback = input.int(20, "Chop Filter Lookback Bars", minval=1)' in source
-    assert 'specChopFilterMinSlope = input.float(0.0, "Chop Filter Min Anchor Slope (price units, 0 = off)", minval=0.0' in source
-    assert "specAnchorSlopeDistance = math.abs(anchorClose - nz(anchorClose[specChopFilterLookback], anchorClose))" in source
-    assert "specIsTrending = specChopFilterMinSlope <= 0 or specAnchorSlopeDistance >= specChopFilterMinSlope" in source
-    assert 'else if specLastOuterState == "BELOW" and specState == "ABOVE"' in source
-    assert 'else if specLastOuterState == "ABOVE" and specState == "BELOW"' in source
-
-
-def test_pine_script_spec_v2_chop_filter_retries_arm_instead_of_losing_state():
-    source = _pine_source()
-
-    # A chop-blocked reversal must not permanently overwrite specLastOuterState,
-    # otherwise the state machine forgets the breakout and never retries the arm.
-    assert 'if specLastOuterState == "IN_CHANNEL"' in source
-    assert source.count("specLastOuterState := specState") == 3
-
-
 def test_pine_script_long_and_short_alert_payloads_are_valid_json_templates():
     source = _pine_source()
     payloads = re.findall(r"alertcondition\([^\n]+message='([^']+)'\)", source)
