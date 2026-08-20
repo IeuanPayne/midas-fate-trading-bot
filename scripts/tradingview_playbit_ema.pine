@@ -15,6 +15,8 @@ touchEmaSource = input.string("Anchor Close", "Touch EMA", options=["EMA1", "EMA
 anchorEmaLen = input.int(200, "Anchor EMA Length", minval=1)
 specRetestExpiryBars = input.int(0, "Spec Retest Expiry Bars (0 = off)", minval=0)
 specEntryOnTouch = input.bool(false, "Spec Entry On Touch")
+specMinConfirmPips = input.float(40, "Spec Min Confirmation Move (pips)", minval=0)
+specPipSize = 0.1
 showAnchorBand = input.bool(true, "Show Anchor EMA Band")
 showBaseEmaChannel = input.bool(false, "Show Base EMA Channel")
 anchorColorMode = input.string("Price Relative", "Anchor Color Mode", options=["Fixed", "Slope", "Price Relative"])
@@ -156,9 +158,11 @@ if barstate.isconfirmed
                 specBarsSinceArm := 0
             specLastOuterState := specState
 
+        specMinConfirmDist = specMinConfirmPips * specPipSize
+
         if specArmedRetest == "BULL"
             touched = low <= specTop
-            confirmed = specEntryOnTouch ? touched : touched and close >= specTop
+            confirmed = specEntryOnTouch ? touched : touched and close >= specTop + specMinConfirmDist
             if confirmed
                 longSignal := true
                 specArmedRetest := "NONE"
@@ -167,7 +171,7 @@ if barstate.isconfirmed
                 specBarsSinceArm += 1
         else if specArmedRetest == "BEAR"
             touched = high >= specBot
-            confirmed = specEntryOnTouch ? touched : touched and close <= specBot
+            confirmed = specEntryOnTouch ? touched : touched and close <= specBot - specMinConfirmDist
             if confirmed
                 shortSignal := true
                 specArmedRetest := "NONE"
