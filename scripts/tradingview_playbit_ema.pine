@@ -78,9 +78,11 @@ var int specBarsSinceArm = 0
 var float specTop = na
 var float specBot = na
 var float specMinConfirmDist = na
+var bool specRetested = false
 
 longSignal = false
 shortSignal = false
+specArmedThisBar = false
 breakoutUp = false
 breakoutDown = false
 retestUp = false
@@ -156,29 +158,39 @@ if barstate.isconfirmed
             if specLastOuterState == "BELOW" and specState == "ABOVE"
                 specArmedRetest := "BULL"
                 specBarsSinceArm := 0
+                specRetested := false
+                specArmedThisBar := true
             else if specLastOuterState == "ABOVE" and specState == "BELOW"
                 specArmedRetest := "BEAR"
                 specBarsSinceArm := 0
+                specRetested := false
+                specArmedThisBar := true
             specLastOuterState := specState
 
         specMinConfirmDist := specMinConfirmPips * specPipSize
 
         if specArmedRetest == "BULL"
             touched = low <= specTop
-            confirmed = specEntryOnTouch ? touched : touched and close >= specTop + specMinConfirmDist
+            if touched
+                specRetested := true
+            confirmed = specEntryOnTouch ? touched : specRetested and close >= specTop + specMinConfirmDist
             if confirmed
                 longSignal := true
                 specArmedRetest := "NONE"
                 specBarsSinceArm := 0
+                specRetested := false
             else
                 specBarsSinceArm += 1
         else if specArmedRetest == "BEAR"
             touched = high >= specBot
-            confirmed = specEntryOnTouch ? touched : touched and close <= specBot - specMinConfirmDist
+            if touched
+                specRetested := true
+            confirmed = specEntryOnTouch ? touched : specRetested and close <= specBot - specMinConfirmDist
             if confirmed
                 shortSignal := true
                 specArmedRetest := "NONE"
                 specBarsSinceArm := 0
+                specRetested := false
             else
                 specBarsSinceArm += 1
 
@@ -223,7 +235,7 @@ bgcolor(specDebugBg, title="Spec v2 Armed State")
 specConfirmLevel = showSpecDebug and isSpecMode ? (specArmedRetest == "BULL" ? specTop + specMinConfirmDist : specArmedRetest == "BEAR" ? specBot - specMinConfirmDist : na) : na
 plot(specConfirmLevel, title="Spec v2 Confirm Threshold", color=color.yellow, style=plot.style_circles, linewidth=2)
 
-specJustArmed = showSpecDebug and isSpecMode and barstate.isconfirmed and specBarsSinceArm == 0 and specArmedRetest != "NONE"
+specJustArmed = showSpecDebug and isSpecMode and specArmedThisBar
 plotchar(specJustArmed, title="Spec v2 Armed Event", char="A", location=location.abovebar, color=color.aqua, size=size.tiny)
 
 specNearMiss = showSpecDebug and isSpecMode and barstate.isconfirmed and ((specArmedRetest == "BULL" and low <= specTop and close < specTop + specMinConfirmDist) or (specArmedRetest == "BEAR" and high >= specBot and close > specBot - specMinConfirmDist))
