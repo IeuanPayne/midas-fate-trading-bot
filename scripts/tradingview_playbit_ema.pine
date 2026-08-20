@@ -77,6 +77,7 @@ var string specArmedRetest = "NONE"
 var int specBarsSinceArm = 0
 var float specTop = na
 var float specBot = na
+var float specMinConfirmDist = na
 
 longSignal = false
 shortSignal = false
@@ -160,7 +161,7 @@ if barstate.isconfirmed
                 specBarsSinceArm := 0
             specLastOuterState := specState
 
-        specMinConfirmDist = specMinConfirmPips * specPipSize
+        specMinConfirmDist := specMinConfirmPips * specPipSize
 
         if specArmedRetest == "BULL"
             touched = low <= specTop
@@ -204,13 +205,29 @@ plotshape(shortSignal, title="Short Signal", style=shape.triangledown, location=
 
 // Debug: shows why a Spec v2 signal is/isn't confirming yet
 showSpecDebug = input.bool(false, "Show Spec v2 Debug Label")
+isSpecMode = signalMode == "200 Channel Retest (Spec v2)"
+
 var label specDebugLabel = na
-if showSpecDebug and signalMode == "200 Channel Retest (Spec v2)" and barstate.islast
+if showSpecDebug and isSpecMode and barstate.islast
     label.delete(specDebugLabel)
     pipsToConfirm = specArmedRetest == "BEAR" ? (close - specBot) / specPipSize - specMinConfirmPips : specArmedRetest == "BULL" ? specMinConfirmPips - (close - specTop) / specPipSize : na
     touchedNow = specArmedRetest == "BEAR" ? high >= specBot : specArmedRetest == "BULL" ? low <= specTop : na
-    debugText = "Armed: " + specArmedRetest + "\nTouched this bar: " + str.tostring(touchedNow) + "\nPips still needed to confirm: " + str.tostring(pipsToConfirm, "#.#")
+    expiryText = specRetestExpiryBars > 0 ? "\nBars until expiry: " + str.tostring(specRetestExpiryBars - specBarsSinceArm) : ""
+    debugText = "Armed: " + specArmedRetest + "\nTouched this bar: " + str.tostring(touchedNow) + "\nPips still needed to confirm: " + str.tostring(pipsToConfirm, "#.#") + "\nBars since armed: " + str.tostring(specBarsSinceArm) + expiryText
     specDebugLabel := label.new(bar_index, high, debugText, style=label.style_label_down, color=color.new(color.gray, 20), textcolor=color.white)
+
+// Debug: highlight armed state history and the exact price needed to confirm
+specDebugBg = showSpecDebug and isSpecMode ? (specArmedRetest == "BULL" ? color.new(color.lime, 90) : specArmedRetest == "BEAR" ? color.new(color.red, 90) : na) : na
+bgcolor(specDebugBg, title="Spec v2 Armed State")
+
+specConfirmLevel = showSpecDebug and isSpecMode ? (specArmedRetest == "BULL" ? specTop + specMinConfirmDist : specArmedRetest == "BEAR" ? specBot - specMinConfirmDist : na) : na
+plot(specConfirmLevel, title="Spec v2 Confirm Threshold", color=color.yellow, style=plot.style_circles, linewidth=2)
+
+specJustArmed = showSpecDebug and isSpecMode and barstate.isconfirmed and specBarsSinceArm == 0 and specArmedRetest != "NONE"
+plotchar(specJustArmed, title="Spec v2 Armed Event", char="A", location=location.abovebar, color=color.aqua, size=size.tiny)
+
+specNearMiss = showSpecDebug and isSpecMode and barstate.isconfirmed and ((specArmedRetest == "BULL" and low <= specTop and close < specTop + specMinConfirmDist) or (specArmedRetest == "BEAR" and high >= specBot and close > specBot - specMinConfirmDist))
+plotchar(specNearMiss, title="Spec v2 Near-Miss Retest", char="•", location=location.belowbar, color=color.orange, size=size.tiny)
 
 // Alerts
 alertcondition(longSignal, title="PB-EMA Long", message='{"secret":"YOUR_TV_WEBHOOK_SECRET","strategy_id":"pb-ema","signal_id":"{{ticker}}-{{interval}}-{{timenow}}-long","symbol":"{{ticker}}","timeframe":"{{interval}}","side":"buy","timestamp":"{{timenow}}"}')
