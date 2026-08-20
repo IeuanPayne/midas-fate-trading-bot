@@ -75,6 +75,8 @@ var bool channelRetestArmed = false
 var string specLastOuterState = "IN_CHANNEL"
 var string specArmedRetest = "NONE"
 var int specBarsSinceArm = 0
+var float specTop = na
+var float specBot = na
 
 longSignal = false
 shortSignal = false
@@ -145,8 +147,8 @@ if barstate.isconfirmed
                 shortSignal := true
                 channelRetestArmed := false
     else
-        specTop = math.max(anchorHigh, anchorClose)
-        specBot = math.min(anchorHigh, anchorClose)
+        specTop := math.max(anchorHigh, anchorClose)
+        specBot := math.min(anchorHigh, anchorClose)
         specState = close > specTop ? "ABOVE" : close < specBot ? "BELOW" : "IN_CHANNEL"
 
         if specState != "IN_CHANNEL" and specState != specLastOuterState
@@ -199,6 +201,16 @@ fill(pAnchorHigh, pAnchorClose, color=showAnchorBand ? color.new(activeAnchorClo
 // Visual markers
 plotshape(longSignal, title="Long Signal", style=shape.triangleup, location=location.belowbar, color=color.lime, size=size.tiny, text="LONG")
 plotshape(shortSignal, title="Short Signal", style=shape.triangledown, location=location.abovebar, color=color.red, size=size.tiny, text="SHORT")
+
+// Debug: shows why a Spec v2 signal is/isn't confirming yet
+showSpecDebug = input.bool(false, "Show Spec v2 Debug Label")
+var label specDebugLabel = na
+if showSpecDebug and signalMode == "200 Channel Retest (Spec v2)" and barstate.islast
+    label.delete(specDebugLabel)
+    pipsToConfirm = specArmedRetest == "BEAR" ? (close - specBot) / specPipSize - specMinConfirmPips : specArmedRetest == "BULL" ? specMinConfirmPips - (close - specTop) / specPipSize : na
+    touchedNow = specArmedRetest == "BEAR" ? high >= specBot : specArmedRetest == "BULL" ? low <= specTop : na
+    debugText = "Armed: " + specArmedRetest + "\nTouched this bar: " + str.tostring(touchedNow) + "\nPips still needed to confirm: " + str.tostring(pipsToConfirm, "#.#")
+    specDebugLabel := label.new(bar_index, high, debugText, style=label.style_label_down, color=color.new(color.gray, 20), textcolor=color.white)
 
 // Alerts
 alertcondition(longSignal, title="PB-EMA Long", message='{"secret":"YOUR_TV_WEBHOOK_SECRET","strategy_id":"pb-ema","signal_id":"{{ticker}}-{{interval}}-{{timenow}}-long","symbol":"{{ticker}}","timeframe":"{{interval}}","side":"buy","timestamp":"{{timenow}}"}')
