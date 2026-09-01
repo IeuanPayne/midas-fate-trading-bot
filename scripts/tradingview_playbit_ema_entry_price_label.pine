@@ -1,0 +1,270 @@
+// This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © FFriZz / adapted for webhook alerts
+
+//@version=5
+indicator("PlayBit EMA Frizz Continuation", "PB-EMA", overlay=true, max_labels_count=500)
+
+// Inputs
+ema1Len = input.int(8, "EMA 1 Length")
+ema2Len = input.int(13, "EMA 2 Length")
+ema3Len = input.int(21, "EMA 3 Length")
+ema4Len = input.int(34, "EMA 4 Length")
+ema5Len = input.int(55, "EMA 5 Length")
+signalMode = input.string("EMA Touch", "Signal Mode", options=["EMA Touch", "Continuation", "Channel Retest", "200 Channel Retest (Spec v2)"])
+touchEmaSource = input.string("Anchor Close", "Touch EMA", options=["EMA1", "EMA2", "EMA3", "EMA4", "EMA5", "Anchor High", "Anchor Close"])
+anchorEmaLen = input.int(200, "Anchor EMA Length", minval=1)
+specRetestExpiryBars = input.int(0, "Spec Retest Expiry Bars (0 = off)", minval=0)
+specEntryOnTouch = input.bool(true, "Spec Entry On Touch")
+specMinConfirmPips = input.float(40, "Spec Min Breakout Move (pips)", minval=0)
+specPipSize = 0.1
+showAnchorBand = input.bool(true, "Show Anchor EMA Band")
+showBaseEmaChannel = input.bool(false, "Show Base EMA Channel")
+anchorColorMode = input.string("Price Relative", "Anchor Color Mode", options=["Fixed", "Slope", "Price Relative"])
+anchorHighColor = input.color(color.new(color.lime, 0), "Anchor Bull High Color")
+anchorCloseColor = input.color(color.new(color.green, 0), "Anchor Bull Close Color")
+anchorBearHighColor = input.color(color.new(color.red, 0), "Anchor Bear High Color")
+anchorBearCloseColor = input.color(color.new(color.maroon, 0), "Anchor Bear Close Color")
+anchorLineWidth = input.int(3, "Anchor Line Width", minval=1, maxval=5)
+anchorFillTransparency = input.int(20, "Anchor Fill Transparency", minval=0, maxval=100)
+
+lineColor = input.color(color.white, "Line Color")
+showFill = input.bool(true, "Show Fill")
+fillColorInput = input.color(color.rgb(120, 123, 134, 67), "Neutral Fill Color")
+
+// EMAs
+ema1 = ta.ema(close, ema1Len)
+ema2 = ta.ema(close, ema2Len)
+ema3 = ta.ema(close, ema3Len)
+ema4 = ta.ema(close, ema4Len)
+ema5 = ta.ema(close, ema5Len)
+anchorHigh = ta.ema(high, anchorEmaLen)
+anchorClose = ta.ema(close, anchorEmaLen)
+
+// Channel boundaries
+chTop = math.max(ema1, math.max(ema2, math.max(ema3, math.max(ema4, ema5))))
+chBot = math.min(ema1, math.min(ema2, math.min(ema3, math.min(ema4, ema5))))
+
+touchEma = anchorClose
+if touchEmaSource == "EMA1"
+    touchEma := ema1
+else if touchEmaSource == "EMA2"
+    touchEma := ema2
+else if touchEmaSource == "EMA3"
+    touchEma := ema3
+else if touchEmaSource == "EMA4"
+    touchEma := ema4
+else if touchEmaSource == "EMA5"
+    touchEma := ema5
+else if touchEmaSource == "Anchor High"
+    touchEma := anchorHigh
+
+bullStack = ema1 > ema2 and ema2 > ema3 and ema3 > ema4 and ema4 > ema5
+bearStack = ema1 < ema2 and ema2 < ema3 and ema3 < ema4 and ema4 < ema5
+anchorSlopeUp = anchorClose >= nz(anchorClose[1], anchorClose)
+anchorBull = anchorColorMode == "Fixed" ? true : anchorColorMode == "Slope" ? anchorSlopeUp : close >= anchorClose
+activeAnchorHighColor = anchorBull ? anchorHighColor : anchorBearHighColor
+activeAnchorCloseColor = anchorBull ? anchorCloseColor : anchorBearCloseColor
+anchorBandTop = math.max(anchorHigh, anchorClose)
+anchorBandBottom = math.min(anchorHigh, anchorClose)
+
+// State machine
+var string trend = "NONE"
+var string entryState = "IDLE"
+var string channelRetestBias = "NONE"
+var bool channelRetestArmed = false
+var string specLastOuterState = "IN_CHANNEL"
+var string specArmedRetest = "NONE"
+var int specBarsSinceArm = 0
+var float specTop = na
+var float specBot = na
+var float specMinConfirmDist = na
+
+longSignal = false
+shortSignal = false
+entryPrice = float(na)
+specArmedThisBar = false
+breakoutUp = false
+breakoutDown = false
+retestUp = false
+retestDown = false
+confirmUp = false
+confirmDown = false
+
+if barstate.isconfirmed
+    if signalMode == "EMA Touch"
+        touchedEma = low <= touchEma and high >= touchEma
+        referenceLine = touchEma
+        if touchedEma
+            if close > referenceLine
+                longSignal := true
+                entryPrice := referenceLine
+            else if close < referenceLine
+                shortSignal := true
+                entryPrice := referenceLine
+    else if signalMode == "Continuation"
+        breakoutUp := bullStack and close > chTop
+        breakoutDown := bearStack and close < chBot
+
+        retestUp := trend == "UP" and low <= chTop and close >= chBot
+        retestDown := trend == "DOWN" and high >= chBot and close <= chTop
+
+        confirmUp := trend == "UP" and close > chTop
+        confirmDown := trend == "DOWN" and close < chBot
+
+        if entryState == "IDLE"
+            if breakoutUp
+                trend := "UP"
+                entryState := "WAIT_RETEST"
+            else if breakoutDown
+                trend := "DOWN"
+                entryState := "WAIT_RETEST"
+
+        else if entryState == "WAIT_RETEST"
+            if retestUp or retestDown
+                entryState := "WAIT_CONFIRM"
+
+            if (trend == "UP" and bearStack) or (trend == "DOWN" and bullStack)
+                trend := "NONE"
+                entryState := "IDLE"
+
+        else if entryState == "WAIT_CONFIRM"
+            if confirmUp
+                longSignal := true
+                entryPrice := close
+            else if confirmDown
+                shortSignal := true
+                entryPrice := close
+
+            trend := "NONE"
+            entryState := "IDLE"
+    else if signalMode == "Channel Retest"
+        channelBias = bullStack ? "BULL" : bearStack ? "BEAR" : "NONE"
+        if channelBias != "NONE" and channelBias != channelRetestBias
+            channelRetestBias := channelBias
+            channelRetestArmed := true
+
+        touchedBullRetest = low <= chBot and close > chBot
+        touchedBearRetest = high >= chTop and close < chTop
+
+        if channelRetestArmed
+            if channelRetestBias == "BULL" and touchedBullRetest
+                longSignal := true
+                entryPrice := chBot
+                channelRetestArmed := false
+            else if channelRetestBias == "BEAR" and touchedBearRetest
+                shortSignal := true
+                entryPrice := chTop
+                channelRetestArmed := false
+    else
+        specTop := math.max(anchorHigh, anchorClose)
+        specBot := math.min(anchorHigh, anchorClose)
+        specState = close > specTop ? "ABOVE" : close < specBot ? "BELOW" : "IN_CHANNEL"
+
+        specMinConfirmDist := specMinConfirmPips * specPipSize
+
+        // A fresh cross starts the PENDING phase: the breakout must still prove itself by
+        // traveling specMinConfirmDist beyond the band before a retest entry is armed.
+        if specState != "IN_CHANNEL" and specState != specLastOuterState
+            if specLastOuterState == "BELOW" and specState == "ABOVE"
+                specArmedRetest := "PENDING_BULL"
+                specBarsSinceArm := 0
+                specArmedThisBar := true
+            else if specLastOuterState == "ABOVE" and specState == "BELOW"
+                specArmedRetest := "PENDING_BEAR"
+                specBarsSinceArm := 0
+                specArmedThisBar := true
+            specLastOuterState := specState
+
+        if specArmedRetest == "PENDING_BULL"
+            if high >= specTop + specMinConfirmDist
+                specArmedRetest := "BULL"
+            specBarsSinceArm += 1
+        else if specArmedRetest == "PENDING_BEAR"
+            if low <= specBot - specMinConfirmDist
+                specArmedRetest := "BEAR"
+            specBarsSinceArm += 1
+        else if specArmedRetest != "NONE"
+            specBarsSinceArm += 1
+
+        if specRetestExpiryBars > 0 and specArmedRetest != "NONE" and specBarsSinceArm > specRetestExpiryBars
+            specArmedRetest := "NONE"
+            specBarsSinceArm := 0
+
+// Retest-touch check runs every tick, including the live/unconfirmed bar, so once a breakout is
+// armed the alert fires the instant price touches the channel instead of waiting for bar close.
+if signalMode == "200 Channel Retest (Spec v2)"
+    if specArmedRetest == "BULL"
+        touchedBull = low <= specTop
+        if specEntryOnTouch ? touchedBull : touchedBull and close >= specTop
+            longSignal := true
+            entryPrice := specEntryOnTouch ? specTop : close
+            if barstate.isconfirmed
+                specArmedRetest := "NONE"
+                specBarsSinceArm := 0
+    else if specArmedRetest == "BEAR"
+        touchedBear = high >= specBot
+        if specEntryOnTouch ? touchedBear : touchedBear and close <= specBot
+            shortSignal := true
+            entryPrice := specEntryOnTouch ? specBot : close
+            if barstate.isconfirmed
+                specArmedRetest := "NONE"
+                specBarsSinceArm := 0
+
+// Plots
+p1 = plot(showBaseEmaChannel ? ema1 : na, color=lineColor, title="EMA1")
+p2 = plot(showBaseEmaChannel ? ema2 : na, color=lineColor, title="EMA2")
+p3 = plot(showBaseEmaChannel ? ema3 : na, color=lineColor, title="EMA3")
+p4 = plot(showBaseEmaChannel ? ema4 : na, color=lineColor, title="EMA4")
+p5 = plot(showBaseEmaChannel ? ema5 : na, color=lineColor, title="EMA5")
+pAnchorHigh = plot(showAnchorBand ? anchorHigh : na, color=activeAnchorHighColor, linewidth=anchorLineWidth, title="Anchor High EMA")
+pAnchorClose = plot(showAnchorBand ? anchorClose : na, color=activeAnchorCloseColor, linewidth=anchorLineWidth, title="Anchor Close EMA")
+
+fillColor = showFill ? (close < chBot ? color.new(color.red, 67) : close > chTop ? color.new(color.lime, 67) : fillColorInput) : na
+fill(p1, p5, color=showBaseEmaChannel ? fillColor : na, fillgaps=true)
+fill(pAnchorHigh, pAnchorClose, color=showAnchorBand ? color.new(activeAnchorCloseColor, anchorFillTransparency) : na, fillgaps=true)
+
+// Visual markers
+plotshape(longSignal, title="Long Signal", style=shape.triangleup, location=location.belowbar, color=color.lime, size=size.tiny, text="LONG")
+plotshape(shortSignal, title="Short Signal", style=shape.triangledown, location=location.abovebar, color=color.red, size=size.tiny, text="SHORT")
+
+// Debug: label the exact price each alert fired at, on the trigger candle itself
+showEntryPriceLabels = input.bool(true, "Show Entry Price Labels")
+// Push the label further from the bar than the LONG/SHORT plotshape so the two don't overlap
+entryLabelOffset = ta.atr(14) * 2
+if showEntryPriceLabels and (longSignal or shortSignal)
+    entryPriceText = str.tostring(entryPrice, format.mintick)
+    entryLabelY = longSignal ? low - entryLabelOffset : high + entryLabelOffset
+    label.new(bar_index, entryLabelY, entryPriceText, style=longSignal ? label.style_label_up : label.style_label_down, color=longSignal ? color.new(color.lime, 20) : color.new(color.red, 20), textcolor=color.white, size=size.small)
+
+// Debug: shows why a Spec v2 signal is/isn't confirming yet
+showSpecDebug = input.bool(false, "Show Spec v2 Debug Label")
+isSpecMode = signalMode == "200 Channel Retest (Spec v2)"
+
+var label specDebugLabel = na
+if showSpecDebug and isSpecMode and barstate.islast
+    label.delete(specDebugLabel)
+    pipsToValidate = specArmedRetest == "PENDING_BULL" ? specMinConfirmPips - (high - specTop) / specPipSize : specArmedRetest == "PENDING_BEAR" ? specMinConfirmPips - (specBot - low) / specPipSize : na
+    touchedNow = specArmedRetest == "BEAR" ? high >= specBot : specArmedRetest == "BULL" ? low <= specTop : na
+    expiryText = specRetestExpiryBars > 0 ? "\nBars until expiry: " + str.tostring(specRetestExpiryBars - specBarsSinceArm) : ""
+    debugText = "Armed: " + specArmedRetest + "\nTouched this bar: " + str.tostring(touchedNow) + "\nPips still needed to validate BO: " + str.tostring(pipsToValidate, "#.#") + "\nBars since armed: " + str.tostring(specBarsSinceArm) + expiryText
+    specDebugLabel := label.new(bar_index, high, debugText, style=label.style_label_down, color=color.new(color.gray, 20), textcolor=color.white)
+
+// Debug: highlight armed state history and the exact price needed to validate the breakout
+specDebugBg = showSpecDebug and isSpecMode ? (specArmedRetest == "PENDING_BULL" or specArmedRetest == "BULL" ? color.new(color.lime, 90) : specArmedRetest == "PENDING_BEAR" or specArmedRetest == "BEAR" ? color.new(color.red, 90) : na) : na
+bgcolor(specDebugBg, title="Spec v2 Armed State")
+
+specConfirmLevel = showSpecDebug and isSpecMode ? (specArmedRetest == "PENDING_BULL" ? specTop + specMinConfirmDist : specArmedRetest == "PENDING_BEAR" ? specBot - specMinConfirmDist : na) : na
+plot(specConfirmLevel, title="Spec v2 Breakout Validation Threshold", color=color.yellow, style=plot.style_circles, linewidth=2)
+
+specJustArmed = showSpecDebug and isSpecMode and specArmedThisBar
+plotchar(specJustArmed, title="Spec v2 Breakout Detected", char="A", location=location.abovebar, color=color.aqua, size=size.tiny)
+
+specValidated = showSpecDebug and isSpecMode and barstate.isconfirmed and ((specArmedRetest == "BULL" and specArmedRetest[1] == "PENDING_BULL") or (specArmedRetest == "BEAR" and specArmedRetest[1] == "PENDING_BEAR"))
+plotchar(specValidated, title="Spec v2 BO Validated", char="V", location=location.abovebar, color=color.yellow, size=size.tiny)
+
+specNearMiss = showSpecDebug and isSpecMode and barstate.isconfirmed and ((specArmedRetest == "BULL" and low <= specTop and close < specTop) or (specArmedRetest == "BEAR" and high >= specBot and close > specBot))
+plotchar(specNearMiss, title="Spec v2 Near-Miss Retest", char="•", location=location.belowbar, color=color.orange, size=size.tiny)
+
+// Alerts
+alertcondition(longSignal, title="PB-EMA Long", message='{"secret":"YOUR_TV_WEBHOOK_SECRET","strategy_id":"pb-ema","signal_id":"{{ticker}}-{{interval}}-{{timenow}}-long","symbol":"{{ticker}}","timeframe":"{{interval}}","side":"buy","timestamp":"{{timenow}}"}')
+alertcondition(shortSignal, title="PB-EMA Short", message='{"secret":"YOUR_TV_WEBHOOK_SECRET","strategy_id":"pb-ema","signal_id":"{{ticker}}-{{interval}}-{{timenow}}-short","symbol":"{{ticker}}","timeframe":"{{interval}}","side":"sell","timestamp":"{{timenow}}"}')
