@@ -260,7 +260,7 @@ def test_mt5_trade_dynamic_sltp_uses_atr_distance(monkeypatch, tmp_path):
     assert connector.risk_calls[0]["sl_pips"] == 20.0
 
 
-def test_mt5_trade_uses_lot_per_500_balance_when_configured(monkeypatch, tmp_path):
+def test_mt5_trade_uses_lot_per_1000_balance_when_configured(monkeypatch, tmp_path):
     connector = FakeMT5Connector()
 
     def fake_signals(df, ema_fast, ema_mid, ema_slow, ema_slower, ema_slowest, include_state=False):
@@ -277,12 +277,12 @@ def test_mt5_trade_uses_lot_per_500_balance_when_configured(monkeypatch, tmp_pat
         symbol="BTCUSD",
         limit=20,
         state_file=state_file,
-        lot_per_500_balance=0.01,
+        lot_per_1000_balance=0.01,
     )
 
     assert len(connector.market_orders) == 1
-    # Balance is 10_000 in fake connector, so expected lots = 0.01 * (10000 / 500) = 0.2
-    assert connector.market_orders[0]["volume"] == 0.2
+    # Balance is 10_000 in fake connector, so expected lots = 0.01 * (10000 / 1000) = 0.1
+    assert connector.market_orders[0]["volume"] == 0.1
 
 
 def test_mt5_trade_uses_fixed_lot_when_configured(monkeypatch, tmp_path):
@@ -303,7 +303,7 @@ def test_mt5_trade_uses_fixed_lot_when_configured(monkeypatch, tmp_path):
         limit=20,
         state_file=state_file,
         fixed_lot=0.02,
-        lot_per_500_balance=0.01,
+        lot_per_1000_balance=0.01,
         use_risk_pct=True,
     )
 

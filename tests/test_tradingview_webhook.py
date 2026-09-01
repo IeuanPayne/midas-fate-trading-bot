@@ -606,12 +606,12 @@ def test_process_tradingview_signal_stores_timeframe_magic_for_5m_with_staged_ex
     assert position["magic"] == 20260634
 
 
-def test_process_tradingview_signal_uses_lot_per_500_balance_when_configured(tmp_path):
+def test_process_tradingview_signal_uses_lot_per_1000_balance_when_configured(tmp_path):
     connector = _FakeConnector()
     settings = _settings(str(tmp_path / "tv_state.db"))
-    settings.lot_per_500_balance = 0.01
+    settings.lot_per_1000_balance = 0.01
     signal = {
-        "signal_id": "lot500-001",
+        "signal_id": "lot1000-001",
         "strategy_id": "playbit",
         "symbol": "XAUUSD",
         "timeframe": "15m",
@@ -623,8 +623,8 @@ def test_process_tradingview_signal_uses_lot_per_500_balance_when_configured(tmp
 
     assert result["status"] == "filled"
     assert len(connector.orders) == 1
-    # Balance is 10_000 in fake connector, so expected lots = 0.01 * (10000 / 500) = 0.2
-    assert connector.orders[0]["volume"] == 0.2
+    # Balance is 10_000 in fake connector, so expected lots = 0.01 * (10000 / 1000) = 0.1
+    assert connector.orders[0]["volume"] == 0.1
 
 
 def test_process_tradingview_signal_uses_fixed_lot_when_configured(tmp_path):
@@ -654,7 +654,7 @@ def test_process_tradingview_signal_symbol_fixed_lot_override_takes_precedence(t
     settings.symbol_overrides = {
         "XAUUSD": {
             "fixed_lot": 0.02,
-            "lot_per_500_balance": 0.01,
+            "lot_per_1000_balance": 0.01,
             "risk_pct": 3.0,
         }
     }

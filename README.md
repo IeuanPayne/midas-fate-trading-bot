@@ -150,7 +150,7 @@ Set `TV_SYMBOL_OVERRIDES` in `.env` as JSON:
 }
 ```
 
-Supported per-symbol override fields: `max_spread_pips`, `pip_size`, `order_pct`, `use_risk_pct`, `risk_pct`, `sl_pips`, `tp_pips`, `stop_pips`, `lot_per_500_balance`, `staged_exit_enabled`, `staged_be_trigger_pips`, `staged_be_offset_pips`, `staged_trail_pips`, `staged_tp4_open`, `trailing_stop`, `trail_activate_r`, `trail_atr_period`, `trail_atr_mult`, `trail_min_step_atr`, `break_even_enabled`, `break_even_trigger_pips`, `break_even_offset_pips`.
+Supported per-symbol override fields: `max_spread_pips`, `pip_size`, `order_pct`, `use_risk_pct`, `risk_pct`, `sl_pips`, `tp_pips`, `stop_pips`, `lot_per_1000_balance`, `staged_exit_enabled`, `staged_be_trigger_pips`, `staged_be_offset_pips`, `staged_trail_pips`, `staged_tp4_open`, `trailing_stop`, `trail_activate_r`, `trail_atr_period`, `trail_atr_mult`, `trail_min_step_atr`, `break_even_enabled`, `break_even_trigger_pips`, `break_even_offset_pips`.
 
 You can also pass the same JSON through CLI with `--tv-symbol-overrides`.
 

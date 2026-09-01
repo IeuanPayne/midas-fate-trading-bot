@@ -21,7 +21,7 @@ from .config import (
     MT5_BREAK_EVEN_OFFSET_PIPS,
     MT5_BREAK_EVEN_TRIGGER_PIPS,
     MT5_FIXED_LOT,
-    MT5_LOT_PER_500_BALANCE,
+    MT5_LOT_PER_1000_BALANCE,
     MT5_STAGED_BE_OFFSET_PIPS,
     MT5_STAGED_BE_TRIGGER_PIPS,
     MT5_STAGED_EXIT_ENABLED,
@@ -1062,7 +1062,7 @@ def run_mt5_trade(
     stop_pips: float = 0.7,
     magic: int | None = MT5_BASE_MAGIC,
     allow_multiple_positions: bool = MT5_ALLOW_MULTIPLE_POSITIONS,
-    lot_per_500_balance: float = MT5_LOT_PER_500_BALANCE,
+    lot_per_1000_balance: float = MT5_LOT_PER_1000_BALANCE,
     fixed_lot: float = MT5_FIXED_LOT,
     signal_debug: bool = False,
     signal_model: str = "legacy",
@@ -1273,8 +1273,8 @@ def run_mt5_trade(
         normalizer = getattr(connector, "normalize_volume", None)
         volume = float(normalizer(symbol, fixed_lot)) if callable(normalizer) else fixed_lot
         allocation = balance
-    elif lot_per_500_balance > 0:
-        raw_volume = lot_per_500_balance * (balance / 500.0)
+    elif lot_per_1000_balance > 0:
+        raw_volume = lot_per_1000_balance * (balance / 1000.0)
         normalizer = getattr(connector, "normalize_volume", None)
         volume = float(normalizer(symbol, raw_volume)) if callable(normalizer) else raw_volume
         allocation = balance

@@ -114,7 +114,7 @@ MT5_SLIPPAGE = _as_int(os.getenv("MT5_SLIPPAGE"), default=30)
 MT5_AUTO_MAGIC = _as_bool(os.getenv("MT5_AUTO_MAGIC", "True"), default=True)
 MT5_BASE_MAGIC = _as_int(os.getenv("MT5_BASE_MAGIC"), default=20260629)
 MT5_ALLOW_MULTIPLE_POSITIONS = _as_bool(os.getenv("MT5_ALLOW_MULTIPLE_POSITIONS", "False"), default=False)
-MT5_LOT_PER_500_BALANCE = _as_float(os.getenv("MT5_LOT_PER_500_BALANCE"), default=0.0)
+MT5_LOT_PER_1000_BALANCE = _as_float(os.getenv("MT5_LOT_PER_1000_BALANCE"), default=0.0)
 MT5_FIXED_LOT = _as_float(os.getenv("MT5_FIXED_LOT"), default=0.0)
 MT5_SIGNAL_DEBUG = _as_bool(os.getenv("MT5_SIGNAL_DEBUG", "False"), default=False)
 MT5_SIGNAL_MODEL = os.getenv("MT5_SIGNAL_MODEL", "ema200_retest").strip().lower()
@@ -358,7 +358,7 @@ def build_runtime_config_snapshot(args: Any) -> dict[str, str]:
         "MT5_AUTO_MAGIC": _as_text(getattr(args, "auto_magic", MT5_AUTO_MAGIC)),
         "MT5_BASE_MAGIC": _as_text(getattr(args, "base_magic", MT5_BASE_MAGIC)),
         "MT5_ALLOW_MULTIPLE_POSITIONS": _as_text(getattr(args, "allow_multiple_positions", MT5_ALLOW_MULTIPLE_POSITIONS)),
-        "MT5_LOT_PER_500_BALANCE": _as_text(getattr(args, "lot_per_500_balance", MT5_LOT_PER_500_BALANCE)),
+        "MT5_LOT_PER_1000_BALANCE": _as_text(getattr(args, "lot_per_1000_balance", MT5_LOT_PER_1000_BALANCE)),
         "MT5_FIXED_LOT": _as_text(getattr(args, "fixed_lot", MT5_FIXED_LOT)),
         "MT5_SIGNAL_DEBUG": _as_text(getattr(args, "signal_debug", MT5_SIGNAL_DEBUG)),
         "MT5_SIGNAL_MODEL": _as_text(getattr(args, "signal_model", MT5_SIGNAL_MODEL)),

@@ -275,14 +275,14 @@ def test_bot_main_tv_webhook_passes_allow_multiple_positions(monkeypatch):
     assert getattr(settings, "allow_multiple_positions") is True
 
 
-def test_bot_main_tv_webhook_passes_lot_per_500_balance(monkeypatch):
+def test_bot_main_tv_webhook_passes_lot_per_1000_balance(monkeypatch):
     args = [
         "trading_bot.bot",
         "--mode",
         "tv-webhook",
         "--tv-secret",
         "test-secret",
-        "--lot-per-500-balance",
+        "--lot-per-1000-balance",
         "0.01",
     ]
     monkeypatch.setattr("sys.argv", args)
@@ -301,7 +301,7 @@ def test_bot_main_tv_webhook_passes_lot_per_500_balance(monkeypatch):
     main()
 
     settings = captured["settings"]
-    assert getattr(settings, "lot_per_500_balance") == 0.01
+    assert getattr(settings, "lot_per_1000_balance") == 0.01
 
 
 def test_bot_main_tv_webhook_passes_fixed_lot(monkeypatch):

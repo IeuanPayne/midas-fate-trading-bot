@@ -43,7 +43,7 @@ class WebhookTradeSettings:
     tp_pips: float
     stop_pips: float
     magic: int
-    lot_per_500_balance: float = 0.0
+    lot_per_1000_balance: float = 0.0
     fixed_lot: float = 0.0
     base_magic: int = 20260629
     auto_magic: bool = True
@@ -107,7 +107,7 @@ def _resolve_symbol_settings(settings: WebhookTradeSettings, symbol: str) -> dic
         "sl_pips": settings.sl_pips,
         "tp_pips": settings.tp_pips,
         "stop_pips": settings.stop_pips,
-        "lot_per_500_balance": settings.lot_per_500_balance,
+        "lot_per_1000_balance": settings.lot_per_1000_balance,
         "fixed_lot": settings.fixed_lot,
         "staged_exit_enabled": settings.staged_exit_enabled,
         "staged_be_trigger_pips": settings.staged_be_trigger_pips,
@@ -143,7 +143,7 @@ def _resolve_symbol_settings(settings: WebhookTradeSettings, symbol: str) -> dic
     base["sl_pips"] = _as_override_float(symbol_override.get("sl_pips"), base["sl_pips"])
     base["tp_pips"] = _as_override_float(symbol_override.get("tp_pips"), base["tp_pips"])
     base["stop_pips"] = _as_override_float(symbol_override.get("stop_pips"), base["stop_pips"])
-    base["lot_per_500_balance"] = _as_override_float(symbol_override.get("lot_per_500_balance"), base["lot_per_500_balance"])
+    base["lot_per_1000_balance"] = _as_override_float(symbol_override.get("lot_per_1000_balance"), base["lot_per_1000_balance"])
     base["fixed_lot"] = _as_override_float(symbol_override.get("fixed_lot"), base["fixed_lot"])
     base["staged_exit_enabled"] = _as_override_bool(symbol_override.get("staged_exit_enabled"), base["staged_exit_enabled"])
     base["staged_be_trigger_pips"] = _as_override_float(symbol_override.get("staged_be_trigger_pips"), base["staged_be_trigger_pips"])
@@ -459,7 +459,7 @@ def process_tradingview_signal(
     sl_pips = float(effective["sl_pips"])
     tp_pips = float(effective["tp_pips"])
     stop_pips = float(effective["stop_pips"])
-    lot_per_500_balance = float(effective["lot_per_500_balance"])
+    lot_per_1000_balance = float(effective["lot_per_1000_balance"])
     fixed_lot = float(effective["fixed_lot"])
 
     sl_distance = sl_pips * pip_size if sl_pips > 0 else stop_pips
@@ -468,8 +468,8 @@ def process_tradingview_signal(
     if fixed_lot > 0:
         normalizer = getattr(connector, "normalize_volume", None)
         volume = float(normalizer(broker_symbol, fixed_lot)) if callable(normalizer) else fixed_lot
-    elif lot_per_500_balance > 0:
-        raw_volume = lot_per_500_balance * (balance / 500.0)
+    elif lot_per_1000_balance > 0:
+        raw_volume = lot_per_1000_balance * (balance / 1000.0)
         normalizer = getattr(connector, "normalize_volume", None)
         volume = float(normalizer(symbol, raw_volume)) if callable(normalizer) else raw_volume
     elif bool(effective["use_risk_pct"]) and sl_pips > 0:
