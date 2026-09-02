@@ -229,11 +229,11 @@ plotshape(shortSignal, title="Short Signal", style=shape.triangledown, location=
 
 // Debug: label the exact price each alert fired at, on the trigger candle itself
 showEntryPriceLabels = input.bool(true, "Show Entry Price Labels")
-// Push the label further from the bar than the LONG/SHORT plotshape so the two don't overlap
-entryLabelOffset = ta.atr(14) * 2
+// Anchor the label to the actual entryPrice, with a small nudge to clear the LONG/SHORT plotshape
+entryLabelOffset = ta.atr(14) * 0.85
 if showEntryPriceLabels and (longSignal or shortSignal)
     entryPriceText = str.tostring(entryPrice, format.mintick)
-    entryLabelY = longSignal ? low - entryLabelOffset : high + entryLabelOffset
+    entryLabelY = longSignal ? entryPrice - entryLabelOffset : entryPrice + entryLabelOffset
     label.new(bar_index, entryLabelY, entryPriceText, style=longSignal ? label.style_label_up : label.style_label_down, color=longSignal ? color.new(color.lime, 20) : color.new(color.red, 20), textcolor=color.white, size=size.small)
 
 // Debug: shows why a Spec v2 signal is/isn't confirming yet

@@ -231,8 +231,8 @@ if showSpecDebug and isSpecMode and barstate.islast
     debugText = "Armed: " + specArmedRetest + "\nTouched this bar: " + str.tostring(touchedNow) + "\nPips still needed to validate BO: " + str.tostring(pipsToValidate, "#.#") + "\nBars since armed: " + str.tostring(specBarsSinceArm) + expiryText
     specDebugLabel := label.new(bar_index, high, debugText, style=label.style_label_down, color=color.new(color.gray, 20), textcolor=color.white)
 
-// Debug: highlight armed state history and the exact price needed to validate the breakout
-specDebugBg = showSpecDebug and isSpecMode ? (specArmedRetest == "PENDING_BULL" or specArmedRetest == "BULL" ? color.new(color.lime, 90) : specArmedRetest == "PENDING_BEAR" or specArmedRetest == "BEAR" ? color.new(color.red, 90) : na) : na
+// Debug: highlight armed state history (lighter = still PENDING confirmation, darker = fully armed)
+specDebugBg = showSpecDebug and isSpecMode ? (specArmedRetest == "PENDING_BULL" ? color.new(color.lime, 92) : specArmedRetest == "BULL" ? color.new(color.lime, 75) : specArmedRetest == "PENDING_BEAR" ? color.new(color.red, 92) : specArmedRetest == "BEAR" ? color.new(color.red, 75) : na) : na
 bgcolor(specDebugBg, title="Spec v2 Armed State")
 
 specConfirmLevel = showSpecDebug and isSpecMode ? (specArmedRetest == "PENDING_BULL" ? specTop + specMinConfirmDist : specArmedRetest == "PENDING_BEAR" ? specBot - specMinConfirmDist : na) : na
@@ -246,6 +246,11 @@ plotchar(specValidated, title="Spec v2 BO Validated", char="V", location=locatio
 
 specNearMiss = showSpecDebug and isSpecMode and barstate.isconfirmed and ((specArmedRetest == "BULL" and low <= specTop and close < specTop) or (specArmedRetest == "BEAR" and high >= specBot and close > specBot))
 plotchar(specNearMiss, title="Spec v2 Near-Miss Retest", char="•", location=location.belowbar, color=color.orange, size=size.tiny)
+
+// Debug: marks every confirmed bar where the touch condition was true, so you can scroll back to
+// any historical candle and see whether the script actually registered a touch (not just the last bar)
+specTouchedHist = showSpecDebug and isSpecMode and barstate.isconfirmed and ((specArmedRetest == "BULL" and low <= specTop) or (specArmedRetest == "BEAR" and high >= specBot))
+plotchar(specTouchedHist, title="Spec v2 Touched (history)", char="T", location=location.belowbar, color=color.white, size=size.tiny)
 
 // Alerts
 alertcondition(longSignal, title="PB-EMA Long", message='{"secret":"YOUR_TV_WEBHOOK_SECRET","strategy_id":"pb-ema","signal_id":"{{ticker}}-{{interval}}-{{timenow}}-long","symbol":"{{ticker}}","timeframe":"{{interval}}","side":"buy","timestamp":"{{timenow}}"}')
