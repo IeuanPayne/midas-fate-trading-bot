@@ -30,6 +30,15 @@ _INTERVAL_TO_PERIOD = {
 _ENTRY_PRICE_ATTEMPTS = 3
 _ENTRY_PRICE_RETRY_SECONDS = 0.5
 
+# The MetaTrader5 package holds one global terminal login per process, so any
+# two threads that connect/act/shutdown on different accounts concurrently can
+# silently cross-contaminate each other's session (wrong balance, wrong lot
+# size, orders landing on the wrong account). Serialize all connector usage
+# (webhook signal processing, position management loop, readiness checks,
+# startup reconciliation) through this lock so only one account is ever
+# "logged in" at a time.
+_MT5_SESSION_LOCK = threading.Lock()
+
 
 @dataclass
 class WebhookTradeSettings:
@@ -754,6 +763,7 @@ def _run_position_management_pass(
 
         for connector_factory in selected_factories:
             connector = connector_factory()
+            _MT5_SESSION_LOCK.acquire()
             connector.connect()
             try:
                 manage_mt5_position_cycle(
@@ -782,6 +792,7 @@ def _run_position_management_pass(
                 managed_count += 1
             finally:
                 connector.shutdown()
+                _MT5_SESSION_LOCK.release()
 
     return managed_count
 
@@ -825,8 +836,9 @@ def _reconcile_tracked_positions_from_mt5(
             continue
 
         connector = factory()
-        connector.connect()
+        _MT5_SESSION_LOCK.acquire()
         try:
+            connector.connect()
             for alert_symbol in configured_symbols:
                 effective = _resolve_symbol_settings(settings, alert_symbol)
                 broker_symbol = str(effective.get("broker_symbol") or alert_symbol).upper()
@@ -889,6 +901,7 @@ def _reconcile_tracked_positions_from_mt5(
                     reconciled_count += 1
         finally:
             connector.shutdown()
+            _MT5_SESSION_LOCK.release()
 
     return reconciled_count
 
@@ -911,6 +924,7 @@ def _build_readiness_payload(
             continue
 
         connector = factory()
+        _MT5_SESSION_LOCK.acquire()
         try:
             connector.connect()
             unavailable_symbols = []
@@ -930,6 +944,7 @@ def _build_readiness_payload(
             checks.append({"account": account_key, "ready": False, "reason": str(exc)})
         finally:
             connector.shutdown()
+            _MT5_SESSION_LOCK.release()
 
     ready = bool(checks) and all(bool(check["ready"]) for check in checks)
     return (200 if ready else 503), {"status": "ready" if ready else "not_ready", "checks": checks}
@@ -1040,6 +1055,7 @@ def start_tradingview_webhook_server(
             if not callable(factory):
                 continue
             connector = factory()
+            _MT5_SESSION_LOCK.acquire()
             connector.connect()
             try:
                 account_result = process_tradingview_signal(
@@ -1068,6 +1084,7 @@ def start_tradingview_webhook_server(
                 raise
             finally:
                 connector.shutdown()
+                _MT5_SESSION_LOCK.release()
 
         if len(results) == 1:
             return results[0]
