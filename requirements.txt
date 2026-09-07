@@ -1,5 +1,6 @@
 python-binance==1.0.16
 ccxt==4.0.96
+Flask>=3.0.0
 setuptools>=83.0.0
 pandas>=1.5
 numpy>=1.23

@@ -254,6 +254,34 @@ class MT5Connector:
             ),
         )
 
+    def get_all_positions(self) -> list[tuple[str, MT5Position]]:
+        """Return every open position on the account, across all symbols/magics."""
+        positions = mt5.positions_get()
+        if not positions:
+            return []
+
+        results = []
+        for candidate in positions:
+            symbol = str(getattr(candidate, "symbol", "")).strip()
+            if not symbol:
+                continue
+            side = "BUY" if int(getattr(candidate, "type", -1) or -1) == mt5.POSITION_TYPE_BUY else "SELL"
+            results.append(
+                (
+                    symbol,
+                    MT5Position(
+                        ticket=int(candidate.ticket),
+                        side=side,
+                        volume=float(candidate.volume),
+                        price_open=float(candidate.price_open),
+                        magic=int(getattr(candidate, "magic", 0)),
+                        sl=float(getattr(candidate, "sl", 0.0) or 0.0),
+                        tp=float(getattr(candidate, "tp", 0.0) or 0.0),
+                    ),
+                )
+            )
+        return results
+
     def modify_position_sltp(self, symbol: str, position: MT5Position, sl: float, tp: float | None = None) -> dict[str, Any]:
         """Update SL/TP for an existing open position."""
         request = {

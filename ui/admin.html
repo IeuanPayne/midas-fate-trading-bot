@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>MidasFate &mdash; Bot Control</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #0f1115;
+            --panel: #171a21;
+            --border: #2a2e38;
+            --text: #e6e8ec;
+            --muted: #8b909c;
+            --green: #33c17a;
+            --red: #e5484d;
+            --amber: #e5b13a;
+            --accent: #4f8cff;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 24px;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            background: var(--bg);
+            z-index: 10;
+        }
+
+        header h1 {
+            font-size: 18px;
+            margin: 0;
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            border: 1px solid var(--border);
+        }
+
+        .status-pill.running {
+            color: var(--green);
+            border-color: var(--green);
+        }
+
+        .status-pill.paused {
+            color: var(--amber);
+            border-color: var(--amber);
+        }
+
+        .status-pill .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        main {
+            padding: 24px;
+            max-width: 1100px;
+            margin: 0 auto;
+        }
+
+        .controls {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 24px;
+        }
+
+        button {
+            font: inherit;
+            padding: 10px 18px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--panel);
+            color: var(--text);
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        button:hover {
+            border-color: var(--accent);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        button.primary {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #fff;
+        }
+
+        button.danger {
+            background: var(--red);
+            border-color: var(--red);
+            color: #fff;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 16px;
+        }
+
+        .card .label {
+            color: var(--muted);
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .card .value {
+            font-size: 22px;
+            font-weight: 700;
+            margin-top: 4px;
+        }
+
+        .value.pos {
+            color: var(--green);
+        }
+
+        .value.neg {
+            color: var(--red);
+        }
+
+        section {
+            margin-bottom: 32px;
+        }
+
+        h2 {
+            font-size: 15px;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 12px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        th,
+        td {
+            text-align: left;
+            padding: 10px 12px;
+            font-size: 13px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        th {
+            color: var(--muted);
+            font-weight: 600;
+        }
+
+        tr:last-child td {
+            border-bottom: none;
+        }
+
+        .empty-row td {
+            color: var(--muted);
+            text-align: center;
+            padding: 20px;
+        }
+
+        #toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 12px 18px;
+            border-radius: 8px;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            display: none;
+            max-width: 320px;
+        }
+
+        #toast.show {
+            display: block;
+        }
+
+        #toast.error {
+            border-color: var(--red);
+            color: var(--red);
+        }
+
+        #toast.ok {
+            border-color: var(--green);
+            color: var(--green);
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>MidasFate &mdash; Bot Control</h1>
+        <span id="statusPill" class="status-pill">checking&hellip;</span>
+    </header>
+
+    <main>
+        <div class="controls">
+            <button id="pauseBtn" class="primary">Pause Bot</button>
+            <button id="closeAllBtn" class="danger">Close All Trades</button>
+            <button id="refreshBtn">Refresh</button>
+        </div>
+
+        <div class="cards" id="statCards"></div>
+
+        <section>
+            <h2>Accounts</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Account</th>
+                        <th>Status</th>
+                        <th>Login</th>
+                        <th>Server</th>
+                        <th>Balance</th>
+                        <th>Equity</th>
+                        <th>Open Positions</th>
+                    </tr>
+                </thead>
+                <tbody id="accountsBody">
+                    <tr class="empty-row">
+                        <td colspan="7">Loading&hellip;</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Open Positions</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Account</th>
+                        <th>Symbol</th>
+                        <th>Side</th>
+                        <th>Volume</th>
+                        <th>Open Price</th>
+                        <th>Current</th>
+                        <th>P&amp;L</th>
+                    </tr>
+                </thead>
+                <tbody id="positionsBody">
+                    <tr class="empty-row">
+                        <td colspan="7">Loading&hellip;</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Trading Log</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Type</th>
+                        <th>Message</th>
+                    </tr>
+                </thead>
+                <tbody id="logBody">
+                    <tr class="empty-row">
+                        <td colspan="3">Loading&hellip;</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+    </main>
+
+    <div id="toast"></div>
+
+    <script>
+        (function () {
+            const statusPill = document.getElementById('statusPill');
+            const pauseBtn = document.getElementById('pauseBtn');
+            const closeAllBtn = document.getElementById('closeAllBtn');
+            const refreshBtn = document.getElementById('refreshBtn');
+            const statCards = document.getElementById('statCards');
+            const accountsBody = document.getElementById('accountsBody');
+            const positionsBody = document.getElementById('positionsBody');
+            const logBody = document.getElementById('logBody');
+            const toast = document.getElementById('toast');
+
+            let isPaused = false;
+            let busy = false;
+
+            function showToast(message, isError) {
+                toast.textContent = message;
+                toast.className = 'show ' + (isError ? 'error' : 'ok');
+                setTimeout(() => { toast.className = ''; }, 4000);
+            }
+
+            function fmtMoney(value) {
+                const num = Number(value || 0);
+                return (num >= 0 ? '+' : '') + num.toFixed(2);
+            }
+
+            async function apiGet(path) {
+                const res = await fetch(path, { credentials: 'same-origin' });
+                if (!res.ok) throw new Error('request failed: ' + res.status);
+                return res.json();
+            }
+
+            async function apiPost(path) {
+                const res = await fetch(path, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}',
+                });
+                if (!res.ok) throw new Error('request failed: ' + res.status);
+                return res.json();
+            }
+
+            function renderStatus(paused) {
+                isPaused = paused;
+                statusPill.className = 'status-pill ' + (paused ? 'paused' : 'running');
+                statusPill.innerHTML = '<span class="dot"></span>' + (paused ? 'Paused' : 'Running');
+                pauseBtn.textContent = paused ? 'Resume Bot' : 'Pause Bot';
+                pauseBtn.className = paused ? 'primary' : '';
+            }
+
+            function renderStats(dashboard) {
+                const summary = dashboard.summary || {};
+                const account = dashboard.account || {};
+                const cards = [
+                    { label: 'Balance', value: fmtMoney(account.balance), cls: '' },
+                    { label: 'Equity', value: fmtMoney(account.equity), cls: '' },
+                    { label: 'Open P&L', value: fmtMoney(summary.open_pnl), cls: summary.open_pnl >= 0 ? 'pos' : 'neg' },
+                    { label: 'Net P&L', value: fmtMoney(summary.net_pnl), cls: summary.net_pnl >= 0 ? 'pos' : 'neg' },
+                    { label: 'Open Positions', value: summary.open_positions ?? 0, cls: '' },
+                    { label: 'Total Trades', value: summary.total_trades ?? 0, cls: '' },
+                ];
+                statCards.innerHTML = cards.map(card =>
+                    '<div class="card"><div class="label">' + card.label + '</div>' +
+                    '<div class="value ' + card.cls + '">' + card.value + '</div></div>'
+                ).join('');
+            }
+
+            function renderAccounts(dashboard) {
+                const accounts = dashboard.accounts || [];
+                if (!accounts.length) {
+                    accountsBody.innerHTML = '<tr class="empty-row"><td colspan="7">No accounts configured</td></tr>';
+                    return;
+                }
+                accountsBody.innerHTML = accounts.map(a =>
+                    '<tr><td>' + a.account + '</td>' +
+                    '<td>' + (a.connected ? '<span class="pos">connected</span>' : '<span class="neg">disconnected</span>') + '</td>' +
+                    '<td>' + (a.login || '') + '</td><td>' + (a.server || '') + '</td>' +
+                    '<td>' + fmtMoney(a.balance) + '</td><td>' + fmtMoney(a.equity) + '</td>' +
+                    '<td>' + (a.open_positions ?? 0) + '</td></tr>'
+                ).join('');
+            }
+
+            function renderPositions(dashboard) {
+                const positions = dashboard.active_positions || [];
+                if (!positions.length) {
+                    positionsBody.innerHTML = '<tr class="empty-row"><td colspan="7">No open positions</td></tr>';
+                    return;
+                }
+                positionsBody.innerHTML = positions.map(p =>
+                    '<tr><td>' + (p.account || '') + '</td><td>' + p.symbol + '</td><td>' + p.side + '</td><td>' + p.volume + '</td>' +
+                    '<td>' + p.open_price + '</td><td>' + p.current_price + '</td>' +
+                    '<td class="' + (p.profit >= 0 ? 'pos' : 'neg') + '">' + fmtMoney(p.profit) + '</td></tr>'
+                ).join('');
+            }
+
+            function renderLog(log) {
+                const entries = log.entries || [];
+                if (!entries.length) {
+                    logBody.innerHTML = '<tr class="empty-row"><td colspan="3">No log entries yet</td></tr>';
+                    return;
+                }
+                logBody.innerHTML = entries.map(entry =>
+                    '<tr><td>' + (entry.timestamp || '') + '</td><td>' + (entry.type || '') + '</td><td>' + (entry.message || '') + '</td></tr>'
+                ).join('');
+            }
+
+            async function refreshAll() {
+                try {
+                    const [status, dashboard, log] = await Promise.all([
+                        apiGet('/api/status'),
+                        apiGet('/api/dashboard'),
+                        apiGet('/api/trading-log'),
+                    ]);
+                    renderStatus(!!status.paused);
+                    renderStats(dashboard);
+                    renderAccounts(dashboard);
+                    renderPositions(dashboard);
+                    renderLog(log);
+                } catch (err) {
+                    showToast('Failed to refresh: ' + err.message, true);
+                }
+            }
+
+            async function setBusy(flag) {
+                busy = flag;
+                pauseBtn.disabled = flag;
+                closeAllBtn.disabled = flag;
+                refreshBtn.disabled = flag;
+            }
+
+            pauseBtn.addEventListener('click', async () => {
+                if (busy) return;
+                await setBusy(true);
+                try {
+                    const action = isPaused ? 'resume' : 'pause';
+                    await apiPost('/api/' + action);
+                    showToast(action === 'pause' ? 'Bot paused. No new trades will open.' : 'Bot resumed.');
+                    await refreshAll();
+                } catch (err) {
+                    showToast('Failed: ' + err.message, true);
+                } finally {
+                    await setBusy(false);
+                }
+            });
+
+            closeAllBtn.addEventListener('click', async () => {
+                if (busy) return;
+                const confirmed = window.confirm('Close ALL open trades on ALL accounts right now? This cannot be undone.');
+                if (!confirmed) return;
+                await setBusy(true);
+                try {
+                    const result = await apiPost('/api/close-all');
+                    const errorCount = (result.errors || []).length;
+                    showToast('Closed ' + result.closed_count + ' position(s)' + (errorCount ? (', ' + errorCount + ' error(s)') : '.'), errorCount > 0);
+                    await refreshAll();
+                } catch (err) {
+                    showToast('Failed: ' + err.message, true);
+                } finally {
+                    await setBusy(false);
+                }
+            });
+
+            refreshBtn.addEventListener('click', refreshAll);
+
+            refreshAll();
+            setInterval(refreshAll, 10000);
+        })();
+    </script>
+</body>
+
+</html>

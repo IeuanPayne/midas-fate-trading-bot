@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 
+from trading_bot import admin_control
 from trading_bot.state_store import TradingStateStore
 from trading_bot.tradingview_webhook import (
     WebhookTradeSettings,
@@ -1169,6 +1170,77 @@ def test_start_webhook_server_handles_http_paths_and_post_outcomes(monkeypatch, 
     assert resp.status == 200
     resp.read()
     conn.close()
+
+    server.shutdown()
+    server.server_close()
+    server_thread.join(timeout=2)
+
+
+def test_start_webhook_server_skips_new_trades_when_paused(monkeypatch, tmp_path):
+    class _CaptureServer(ThreadingHTTPServer):
+        last_instance = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            _CaptureServer.last_instance = self
+
+    monkeypatch.setattr("trading_bot.tradingview_webhook.ThreadingHTTPServer", _CaptureServer)
+
+    state_file = str(tmp_path / "tv_state.db")
+    settings = _settings(state_file)
+    settings.management_poll_seconds = 60.0
+    errors = []
+    fake_connector = _FakeConnector()
+
+    admin_control.set_paused(TradingStateStore(state_file), True, actor="admin")
+
+    def _run_server():
+        try:
+            start_tradingview_webhook_server(
+                host="127.0.0.1",
+                port=0,
+                path="/tradingview/webhook",
+                secret="test-secret",
+                connector_factory=lambda: fake_connector,
+                settings=settings,
+                allowed_symbols=["EURAUD"],
+                allowed_timeframes=["5m", "15m"],
+                allowed_source_ips=["127.0.0.1"],
+            )
+        except Exception as exc:
+            errors.append(exc)
+
+    server_thread = threading.Thread(target=_run_server, daemon=True)
+    server_thread.start()
+
+    deadline = time.time() + 3
+    while _CaptureServer.last_instance is None and time.time() < deadline:
+        time.sleep(0.01)
+
+    server = _CaptureServer.last_instance
+    assert not errors
+    assert server is not None
+    host, port = server.server_address
+
+    payload = {
+        "secret": "test-secret",
+        "symbol": "EURAUD",
+        "timeframe": "5m",
+        "side": "buy",
+        "strategy_id": "manual",
+        "signal_id": "manual-paused-001",
+        "timestamp": "2026-07-29T20:00:00Z",
+    }
+
+    conn = http.client.HTTPConnection(host, port, timeout=3)
+    conn.request("POST", "/tradingview/webhook", body=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"})
+    resp = conn.getresponse()
+    assert resp.status == 200
+    body = json.loads(resp.read().decode("utf-8"))
+    assert body == {"status": "skipped", "reason": "bot_paused", "signal_id": "manual-paused-001"}
+    conn.close()
+
+    assert fake_connector.orders == []
 
     server.shutdown()
     server.server_close()

@@ -14,6 +14,7 @@ from typing import Any
 
 from loguru import logger
 
+from . import admin_control
 from .mt5_connector import MT5Connector
 from .mt5_execution import _build_staged_position_state, manage_mt5_position_cycle
 from .state_store import TradingStateStore
@@ -1048,6 +1049,17 @@ def start_tradingview_webhook_server(
     def _execute_signal_for_all_accounts(signal: dict[str, str], remote_ip: str) -> dict[str, Any]:
         if not effective_connector_specs:
             return {"status": "rejected", "reason": "no_accounts"}
+
+        if admin_control.is_paused(state_store):
+            logger.info(
+                "TVWebhook signal skipped: reason=bot_paused symbol={} timeframe={} side={} signal_id={} ip={}",
+                signal.get("symbol", ""),
+                signal.get("timeframe", ""),
+                signal.get("side", ""),
+                signal.get("signal_id", ""),
+                remote_ip,
+            )
+            return {"status": "skipped", "reason": "bot_paused", "signal_id": signal.get("signal_id", "")}
 
         results = []
         for connector_spec in effective_connector_specs:
