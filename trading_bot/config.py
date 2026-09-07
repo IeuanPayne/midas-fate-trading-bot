@@ -134,6 +134,12 @@ TV_POSITION_POLICY = os.getenv("TV_POSITION_POLICY", "single_global").strip().lo
 TV_SYMBOL_OVERRIDES = _as_json_dict(os.getenv("TV_SYMBOL_OVERRIDES"))
 TV_TRADE_COOLDOWN_MINUTES = _as_float(os.getenv("TV_TRADE_COOLDOWN_MINUTES"), default=0.0)
 
+# Telegram signal forwarding
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+TELEGRAM_SOURCE_CHAT_ID = os.getenv("TELEGRAM_SOURCE_CHAT_ID")
+TELEGRAM_DEST_CHAT_ID = os.getenv("TELEGRAM_DEST_CHAT_ID")
+TELEGRAM_MATCH_PATTERN = os.getenv("TELEGRAM_MATCH_PATTERN", r"^Analysis\s+\d+")
+
 # Alerting settings
 ALERTS_ENABLED = _as_bool(os.getenv("ALERTS_ENABLED", "False"), default=False)
 ALERT_SMS_PROVIDER = os.getenv("ALERT_SMS_PROVIDER", "twilio")
