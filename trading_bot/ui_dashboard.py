@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from . import admin_control, config
@@ -192,12 +192,12 @@ def _collect_active_positions() -> list[dict[str, Any]]:
         return []
 
 
-def _collect_historical_positions(limit_days: int = 30) -> list[dict[str, Any]]:
+def _collect_historical_positions() -> list[dict[str, Any]]:
     if mt5 is None or not config.MT5_ENABLED:
         return []
     try:
         end = datetime.now(timezone.utc)
-        start = end - timedelta(days=max(1, limit_days))
+        start = end.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         deals = mt5.history_deals_get(start, end) if hasattr(mt5, "history_deals_get") else []
         if not deals:
             return []
