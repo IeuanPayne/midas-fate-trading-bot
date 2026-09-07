@@ -79,18 +79,6 @@ var float specTop = na
 var float specBot = na
 var float specMinConfirmDist = na
 
-// A new broker session carries its own price action — any breakout arming from the prior
-// session must not survive the rollover, so wipe all state machines back to their defaults.
-newSession = ta.change(time("D")) != 0
-if newSession
-    trend := "NONE"
-    entryState := "IDLE"
-    channelRetestBias := "NONE"
-    channelRetestArmed := false
-    specArmedRetest := "NONE"
-    specBarsSinceArm := 0
-    specLastOuterState := "IN_CHANNEL"
-
 longSignal = false
 shortSignal = false
 specArmedThisBar = false
