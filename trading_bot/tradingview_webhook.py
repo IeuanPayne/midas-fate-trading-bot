@@ -912,7 +912,11 @@ def _build_readiness_payload(
     connector_specs: list[dict[str, Any]],
     settings: WebhookTradeSettings,
     allowed_symbols: list[str] | None,
+    state_store: TradingStateStore | None = None,
 ) -> tuple[int, dict[str, Any]]:
+    if state_store is not None and admin_control.is_paused(state_store):
+        return 200, {"status": "paused", "checks": []}
+
     symbols = [str(symbol).strip().upper() for symbol in (allowed_symbols or []) if str(symbol).strip()]
     if not symbols:
         symbols = sorted(str(symbol).upper() for symbol in (settings.symbol_overrides or {}))
@@ -1161,13 +1165,15 @@ def start_tradingview_webhook_server(
         def do_GET(self) -> None:
             normalized_request_path = self.path.rstrip("/")
             if normalized_request_path in ("", "/", "/health"):
-                self._send_json(200, {"status": "ok"})
+                health_status = "paused" if admin_control.is_paused(state_store) else "ok"
+                self._send_json(200, {"status": health_status})
                 return
             if normalized_request_path == "/ready":
                 status, payload = _build_readiness_payload(
                     effective_connector_specs,
                     effective_settings,
                     allowed_symbols,
+                    state_store,
                 )
                 self._send_json(status, payload)
                 return
@@ -1185,6 +1191,7 @@ def start_tradingview_webhook_server(
                         effective_connector_specs,
                         effective_settings,
                         allowed_symbols,
+                        state_store,
                     )
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")

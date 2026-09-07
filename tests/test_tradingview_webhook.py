@@ -1242,6 +1242,27 @@ def test_start_webhook_server_skips_new_trades_when_paused(monkeypatch, tmp_path
 
     assert fake_connector.orders == []
 
+    conn = http.client.HTTPConnection(host, port, timeout=3)
+    conn.request("GET", "/health")
+    resp = conn.getresponse()
+    assert resp.status == 200
+    assert json.loads(resp.read()) == {"status": "paused"}
+
+    conn.request("GET", "/ready")
+    resp = conn.getresponse()
+    assert resp.status == 200
+    assert json.loads(resp.read()) == {"status": "paused", "checks": []}
+    conn.close()
+
+    admin_control.set_paused(TradingStateStore(state_file), False, actor="admin")
+
+    conn = http.client.HTTPConnection(host, port, timeout=3)
+    conn.request("GET", "/health")
+    resp = conn.getresponse()
+    assert resp.status == 200
+    assert json.loads(resp.read()) == {"status": "ok"}
+    conn.close()
+
     server.shutdown()
     server.server_close()
     server_thread.join(timeout=2)
