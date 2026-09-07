@@ -478,7 +478,8 @@ def process_tradingview_signal(
         normalizer = getattr(connector, "normalize_volume", None)
         volume = float(normalizer(broker_symbol, fixed_lot)) if callable(normalizer) else fixed_lot
     elif lot_per_1000_balance > 0:
-        raw_volume = lot_per_1000_balance * (balance / 1000.0)
+        # lot_per_1000_balance is also the floor lot size for balances under 1000.
+        raw_volume = max(lot_per_1000_balance, lot_per_1000_balance * (balance / 1000.0))
         normalizer = getattr(connector, "normalize_volume", None)
         volume = float(normalizer(symbol, raw_volume)) if callable(normalizer) else raw_volume
     elif bool(effective["use_risk_pct"]) and sl_pips > 0:
