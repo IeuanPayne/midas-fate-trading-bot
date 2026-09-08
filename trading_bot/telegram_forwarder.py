@@ -89,17 +89,8 @@ async def _handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     dest_chat_id = context.bot_data["dest_chat_id"]
     reworded_html = _apply_signal_formatting(original_html)
     try:
-        if message.caption is not None:
-            # Media (e.g. photo) messages carry their text as a caption.
-            await context.bot.copy_message(
-                chat_id=dest_chat_id,
-                from_chat_id=message.chat_id,
-                message_id=message.message_id,
-                caption=reworded_html,
-                parse_mode=ParseMode.HTML,
-            )
-        else:
-            await context.bot.send_message(chat_id=dest_chat_id, text=reworded_html, parse_mode=ParseMode.HTML)
+        # Send text-only; any photo/media on the source message is intentionally dropped.
+        await context.bot.send_message(chat_id=dest_chat_id, text=reworded_html, parse_mode=ParseMode.HTML)
         logger.info("Copied Telegram signal message {} to destination chat.", message.message_id)
     except Exception as exc:  # pragma: no cover - network/provider failures are runtime concerns
         logger.error("Failed to copy Telegram message {}: {}", message.message_id, exc)
