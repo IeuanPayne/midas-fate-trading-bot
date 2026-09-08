@@ -227,3 +227,7 @@ node_modules/
 .env.production
 
 mt5_trading_state.db
+
+# Telethon user-account session (holds live Telegram auth keys)
+*.session
+*.session-journal

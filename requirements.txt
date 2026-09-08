@@ -7,5 +7,6 @@ numpy>=1.23
 loguru>=0.7.0
 python-dotenv>=0.21
 python-telegram-bot>=21.0
+telethon>=1.36
 pytest
 MetaTrader5>=5.0.45; platform_system == "Windows"
