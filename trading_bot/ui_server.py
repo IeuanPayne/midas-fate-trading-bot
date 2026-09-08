@@ -4,9 +4,10 @@ import base64
 import binascii
 import hmac
 import os
+from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from flask import Flask, Response, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import make_server

@@ -240,14 +240,16 @@ if showEntryPriceLabels and (longSignal or shortSignal)
 showSpecDebug = input.bool(false, "Show Spec v2 Debug Label")
 isSpecMode = signalMode == "200 Channel Retest (Spec v2)"
 
-var label specDebugLabel = na
+specDebugPosition = input.string("Top Right", "Spec v2 Debug Label Position", options=["Top Right", "Bottom Right", "Top Left", "Bottom Left"], group="Debug")
+specDebugPos = specDebugPosition == "Top Right" ? position.top_right : specDebugPosition == "Bottom Right" ? position.bottom_right : specDebugPosition == "Top Left" ? position.top_left : position.bottom_left
+
+var table specDebugTable = table.new(specDebugPos, 1, 1)
 if showSpecDebug and isSpecMode and barstate.islast
-    label.delete(specDebugLabel)
     pipsToValidate = specArmedRetest == "PENDING_BULL" ? specMinConfirmPips - (high - specTop) / specPipSize : specArmedRetest == "PENDING_BEAR" ? specMinConfirmPips - (specBot - low) / specPipSize : na
     touchedNow = specArmedRetest == "BEAR" ? high >= specBot : specArmedRetest == "BULL" ? low <= specTop : na
     expiryText = specRetestExpiryBars > 0 ? "\nBars until expiry: " + str.tostring(specRetestExpiryBars - specBarsSinceArm) : ""
     debugText = "Armed: " + specArmedRetest + "\nTouched this bar: " + str.tostring(touchedNow) + "\nPips still needed to validate BO: " + str.tostring(pipsToValidate, "#.#") + "\nBars since armed: " + str.tostring(specBarsSinceArm) + expiryText
-    specDebugLabel := label.new(bar_index, high, debugText, style=label.style_label_down, color=color.new(color.gray, 20), textcolor=color.white)
+    table.cell(specDebugTable, 0, 0, debugText, bgcolor=color.new(color.gray, 20), text_color=color.white, text_halign=text.align_left)
 
 // Debug: highlight armed state history and the exact price needed to validate the breakout
 specDebugBg = showSpecDebug and isSpecMode ? (specArmedRetest == "PENDING_BULL" or specArmedRetest == "BULL" ? color.new(color.lime, 90) : specArmedRetest == "PENDING_BEAR" or specArmedRetest == "BEAR" ? color.new(color.red, 90) : na) : na
