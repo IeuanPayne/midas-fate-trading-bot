@@ -22,6 +22,7 @@ import re
 
 from loguru import logger
 from telegram import Update
+from telegram.constants import ParseMode
 from telegram.ext import Application, ContextTypes, MessageHandler, filters
 
 from .config import (
@@ -34,6 +35,15 @@ from .config import (
 
 def _message_text(message) -> str:
     return message.text or message.caption or ""
+
+
+def _message_html(message) -> str | None:
+    # HTML form keeps formatting entities (e.g. blockquote) as tags so they survive rewording.
+    if message.caption is not None:
+        return message.caption_html
+    if message.text is not None:
+        return message.text_html
+    return None
 
 
 # Matches an optional leading emoji/bullet before the label, e.g. "\U0001F536 Stoploss:"
@@ -72,8 +82,12 @@ async def _handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     if not match_re.search(original_text):
         return
 
+    original_html = _message_html(message)
+    if original_html is None:
+        return
+
     dest_chat_id = context.bot_data["dest_chat_id"]
-    reworded_text = _apply_signal_formatting(original_text)
+    reworded_html = _apply_signal_formatting(original_html)
     try:
         if message.caption is not None:
             # Media (e.g. photo) messages carry their text as a caption.
@@ -81,10 +95,11 @@ async def _handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 chat_id=dest_chat_id,
                 from_chat_id=message.chat_id,
                 message_id=message.message_id,
-                caption=reworded_text,
+                caption=reworded_html,
+                parse_mode=ParseMode.HTML,
             )
         else:
-            await context.bot.send_message(chat_id=dest_chat_id, text=reworded_text)
+            await context.bot.send_message(chat_id=dest_chat_id, text=reworded_html, parse_mode=ParseMode.HTML)
         logger.info("Copied Telegram signal message {} to destination chat.", message.message_id)
     except Exception as exc:  # pragma: no cover - network/provider failures are runtime concerns
         logger.error("Failed to copy Telegram message {}: {}", message.message_id, exc)
