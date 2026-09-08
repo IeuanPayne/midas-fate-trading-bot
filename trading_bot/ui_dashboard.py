@@ -192,6 +192,18 @@ def _collect_active_positions() -> list[dict[str, Any]]:
         return []
 
 
+def _group_has_closed(trade_group: list[Any]) -> bool:
+    """A position only counts as a closed trade once MT5 recorded an exit deal for it.
+
+    `history_deals_get` also returns the entry ("IN") deal for positions that are
+    still open, which would otherwise be misread as a zero-P&L closed trade.
+    """
+    if mt5 is None:
+        return False
+    out_codes = {int(getattr(mt5, "DEAL_ENTRY_OUT", 1)), int(getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))}
+    return any(int(getattr(deal, "entry", -1) or -1) in out_codes for deal in trade_group)
+
+
 def _collect_historical_positions() -> list[dict[str, Any]]:
     if mt5 is None or not config.MT5_ENABLED:
         return []
@@ -220,7 +232,7 @@ def _collect_historical_positions() -> list[dict[str, Any]]:
     historical = [
         normalized
         for group in trades_by_position.values()
-        if (normalized := _normalize_historical_trade(group)) is not None
+        if _group_has_closed(group) and (normalized := _normalize_historical_trade(group)) is not None
     ]
     historical.sort(key=lambda item: item.get("close_time", ""), reverse=True)
     return historical
