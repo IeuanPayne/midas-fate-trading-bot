@@ -36,6 +36,17 @@ def _message_text(message) -> str:
     return message.text or message.caption or ""
 
 
+# Matches an optional leading emoji/bullet before the label, e.g. "\U0001F536 Stoploss:"
+_STOPLOSS_RE = re.compile(r"^[^\w\n]*\s*Stoploss\s*:", re.MULTILINE | re.IGNORECASE)
+_TAKEPROFIT_RE = re.compile(r"^[^\w\n]*\s*Takeprofit\s*(\d+)\s*:", re.MULTILINE | re.IGNORECASE)
+
+
+def _apply_signal_formatting(text: str) -> str:
+    text = _STOPLOSS_RE.sub("\u274c SL:", text)
+    text = _TAKEPROFIT_RE.sub(lambda m: f"\U0001F3AF TP {m.group(1)}:", text)
+    return text
+
+
 def _build_chat_filter(chat_id_or_username: str) -> filters.Chat:
     value = chat_id_or_username.strip()
     if value.startswith("@"):
@@ -57,16 +68,23 @@ async def _handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
 
     match_re = context.bot_data["match_re"]
-    if not match_re.search(_message_text(message)):
+    original_text = _message_text(message)
+    if not match_re.search(original_text):
         return
 
     dest_chat_id = context.bot_data["dest_chat_id"]
+    reworded_text = _apply_signal_formatting(original_text)
     try:
-        await context.bot.copy_message(
-            chat_id=dest_chat_id,
-            from_chat_id=message.chat_id,
-            message_id=message.message_id,
-        )
+        if message.caption is not None:
+            # Media (e.g. photo) messages carry their text as a caption.
+            await context.bot.copy_message(
+                chat_id=dest_chat_id,
+                from_chat_id=message.chat_id,
+                message_id=message.message_id,
+                caption=reworded_text,
+            )
+        else:
+            await context.bot.send_message(chat_id=dest_chat_id, text=reworded_text)
         logger.info("Copied Telegram signal message {} to destination chat.", message.message_id)
     except Exception as exc:  # pragma: no cover - network/provider failures are runtime concerns
         logger.error("Failed to copy Telegram message {}: {}", message.message_id, exc)
