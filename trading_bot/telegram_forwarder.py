@@ -74,6 +74,8 @@ def build_client() -> TelegramClient:
 
 async def _run() -> None:
     client = build_client()
+    # build_client() already validated these are non-empty; assert narrows the Optional[str] types for mypy.
+    assert TELEGRAM_DEST_CHAT_ID and TELEGRAM_BOT_TOKEN
     match_re = re.compile(TELEGRAM_MATCH_PATTERN, re.IGNORECASE)
     dest_chat_id = _parse_chat_target(TELEGRAM_DEST_CHAT_ID)
     bot = Bot(token=TELEGRAM_BOT_TOKEN)

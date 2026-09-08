@@ -101,7 +101,7 @@ def api_status() -> Any:
 @require_json_body
 def api_pause() -> Any:
     store = TradingStateStore(_state_file())
-    actor = request.authorization.username if request.authorization else "admin"
+    actor = (request.authorization.username if request.authorization else None) or "admin"
     return jsonify(admin_control.set_paused(store, True, actor=actor))
 
 
@@ -110,7 +110,7 @@ def api_pause() -> Any:
 @require_json_body
 def api_resume() -> Any:
     store = TradingStateStore(_state_file())
-    actor = request.authorization.username if request.authorization else "admin"
+    actor = (request.authorization.username if request.authorization else None) or "admin"
     return jsonify(admin_control.set_paused(store, False, actor=actor))
 
 
