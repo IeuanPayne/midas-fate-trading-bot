@@ -8,6 +8,8 @@ import time
 from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 
+import pytest
+
 from trading_bot import admin_control
 from trading_bot.state_store import TradingStateStore
 from trading_bot.tradingview_webhook import (
@@ -1551,3 +1553,59 @@ def test_account_execution_pool_reports_one_account_error_without_blocking_other
     # The healthy account's order still went through even though the other failed.
     assert len(healthy_connector.orders) == 1
     assert len(broken_connector.orders) == 0
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_account_execution_pool_detects_dead_worker_without_waiting_full_timeout(tmp_path):
+    # The "dead" worker's connect() raises intentionally to simulate a bad
+    # MT5 login; the thread-exception warning it produces is expected here.
+    settings = _settings(str(tmp_path / "tv_state.db"))
+    healthy_connector = _FakeConnector()
+
+    class _DeadOnConnectConnector(_FakeConnector):
+        def connect(self):
+            raise RuntimeError("mt5 login failed")
+
+    pool = _threaded_pool(
+        [
+            {
+                "account_key": "healthy",
+                "connector_builder": lambda _spec: healthy_connector,
+                "account_spec": {},
+                "settings": settings,
+            },
+            {
+                "account_key": "dead",
+                "connector_builder": lambda _spec: _DeadOnConnectConnector(),
+                "account_spec": {},
+                "settings": settings,
+            },
+        ]
+    )
+    pool.start()
+    # Let the "dead" worker's connect() crash its thread before we dispatch.
+    time.sleep(0.2)
+    try:
+        signal = {
+            "symbol": "EURAUD",
+            "side": "BUY",
+            "timeframe": "5m",
+            "strategy_id": "manual",
+            "signal_id": "pool-dead-worker-001",
+            "timestamp": "2026-07-29T20:00:00Z",
+        }
+        started_at = time.monotonic()
+        try:
+            pool.dispatch(signal, "127.0.0.1", timeout=10)
+            raised = False
+        except RuntimeError as exc:
+            raised = True
+            assert "dead" in str(exc)
+        elapsed = time.monotonic() - started_at
+    finally:
+        pool.stop()
+
+    assert raised
+    # Dead worker must be detected quickly, not by waiting out the full timeout.
+    assert elapsed < 1.0
+    assert len(healthy_connector.orders) == 1

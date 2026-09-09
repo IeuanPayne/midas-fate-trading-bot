@@ -146,14 +146,36 @@ class _AccountExecutionPool:
         for worker in self._workers.values():
             worker["task_queue"].put({"signal": signal, "remote_ip": remote_ip})
 
+        # Poll every account's result queue instead of blocking on one at a
+        # time in order: a single stuck/dead worker (e.g. bad MT5 login)
+        # would otherwise hold up collecting results already sitting ready
+        # for every other account, defeating the point of running in parallel.
+        pending = dict(self._workers)
         results: list[dict[str, Any]] = []
         errors: list[str] = []
-        for account_key, worker in self._workers.items():
-            outcome = worker["result_queue"].get(timeout=timeout)
-            if outcome.get("status") == "error":
-                errors.append(f"{account_key}: {outcome.get('error')}")
-                continue
-            results.append(outcome["result"])
+        deadline = time.monotonic() + timeout
+        while pending:
+            for account_key in list(pending):
+                worker = pending[account_key]
+                try:
+                    outcome = worker["result_queue"].get_nowait()
+                except queue.Empty:
+                    process = worker.get("process")
+                    if process is not None and not process.is_alive():
+                        errors.append(f"{account_key}: worker process exited unexpectedly")
+                        pending.pop(account_key)
+                    continue
+                pending.pop(account_key)
+                if outcome.get("status") == "error":
+                    errors.append(f"{account_key}: {outcome.get('error')}")
+                else:
+                    results.append(outcome["result"])
+            if pending and time.monotonic() >= deadline:
+                for account_key in pending:
+                    errors.append(f"{account_key}: timed out waiting for result")
+                break
+            if pending:
+                time.sleep(0.05)
 
         if errors:
             raise RuntimeError("; ".join(errors))
