@@ -169,11 +169,12 @@ if barstate.isconfirmed
             specLastOuterState := specState
 
         if specArmedRetest == "PENDING_BULL"
-            if high >= specTop + specMinConfirmDist
+            // Require a bar to have passed since arming so the same candle can't both arm and confirm.
+            if specBarsSinceArm >= 1 and high >= specTop + specMinConfirmDist
                 specArmedRetest := "BULL"
             specBarsSinceArm += 1
         else if specArmedRetest == "PENDING_BEAR"
-            if low <= specBot - specMinConfirmDist
+            if specBarsSinceArm >= 1 and low <= specBot - specMinConfirmDist
                 specArmedRetest := "BEAR"
             specBarsSinceArm += 1
         else if specArmedRetest != "NONE"
