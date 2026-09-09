@@ -548,7 +548,28 @@ def main():
             def _connector_factory_for_account(selected_account: dict[str, object] = account) -> MT5Connector:
                 return _build_mt5_connector(args, magic, account=selected_account)
 
-            connector_specs.append({"account_key": account_name, "factory": _connector_factory_for_account})
+            # "account_spec" is a plain (picklable) dict, unlike "factory" above
+            # which closes over `args`/`account` and can't cross a process
+            # boundary. It lets the webhook server run each account's signal
+            # execution in its own OS process concurrently instead of
+            # sequentially (see _AccountExecutionPool in tradingview_webhook.py).
+            account_spec = {
+                "login": account.get("login"),
+                "password": account.get("password"),
+                "server": account.get("server"),
+                "terminal_path": account.get("terminal_path"),
+                "deviation": args.slippage,
+                "magic": magic,
+            }
+
+            connector_specs.append(
+                {
+                    "account_key": account_name,
+                    "factory": _connector_factory_for_account,
+                    "account_spec": account_spec,
+                }
+            )
+
 
         settings = WebhookTradeSettings(
             state_file=args.state_file,

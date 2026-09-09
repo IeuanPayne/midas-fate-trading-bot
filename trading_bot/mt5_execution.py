@@ -181,6 +181,11 @@ def _is_mt5_invalid_stops_error(exc: Exception) -> bool:
     return "retcode=10016" in str(exc)
 
 
+def _is_mt5_no_changes_error(exc: Exception) -> bool:
+    # Broker reports 10025 when the requested SL/TP already matches the position; not a real failure.
+    return "retcode=10025" in str(exc)
+
+
 def _normalize_partial_close_volume(connector: MT5Connector, symbol: str, requested: float, remaining: float, is_final: bool) -> float:
     if is_final:
         return remaining
@@ -728,6 +733,8 @@ def _maybe_apply_break_even_stop(
     normalizer = getattr(connector, "normalize_price", None)
     normalized_sl = normalizer(symbol, desired_sl) if callable(normalizer) else desired_sl
     normalized_tp = normalizer(symbol, current_tp) if callable(normalizer) and current_tp > 0 else current_tp
+    normalized_current_sl = normalizer(symbol, current_sl) if callable(normalizer) else current_sl
+    normalized_current_tp = normalizer(symbol, current_tp) if callable(normalizer) and current_tp > 0 else current_tp
 
     if not _is_broker_distance_valid(side, normalized_sl, mark_price, min_stop_distance):
         logger.debug(
@@ -739,6 +746,14 @@ def _maybe_apply_break_even_stop(
             normalized_sl,
             min_stop_distance,
         )
+        return
+
+    if normalized_sl == normalized_current_sl and normalized_tp == normalized_current_tp:
+        # Already at the broker-rounded target; resending would just get rejected as "no changes".
+        tracked["sl"] = normalized_sl
+        tracked["updated_at"] = latest_close_time
+        if tracked:
+            state_store.set_position(position_key, tracked)
         return
 
     response = connector.modify_position_sltp(symbol=symbol, position=position, sl=normalized_sl, tp=normalized_tp)
@@ -894,6 +909,8 @@ def _manage_existing_mt5_position(
     except Exception as exc:
         if _is_mt5_invalid_stops_error(exc):
             logger.debug("MT5 staged-exit SL/TP update deferred for {} due to broker stop constraints: {}", symbol, exc)
+        elif _is_mt5_no_changes_error(exc):
+            logger.debug("MT5 staged-exit SL/TP already matches broker position for {}: {}", symbol, exc)
         else:
             logger.warning("MT5 staged-exit update skipped for {}: {}", symbol, exc)
 
@@ -915,6 +932,8 @@ def _manage_existing_mt5_position(
         except Exception as exc:
             if _is_mt5_invalid_stops_error(exc):
                 logger.debug("MT5 break-even stop update deferred for {} due to broker stop constraints: {}", symbol, exc)
+            elif _is_mt5_no_changes_error(exc):
+                logger.debug("MT5 break-even stop already matches broker position for {}: {}", symbol, exc)
             else:
                 logger.warning("MT5 break-even stop update skipped for {}: {}", symbol, exc)
 
@@ -936,6 +955,8 @@ def _manage_existing_mt5_position(
         except Exception as exc:
             if _is_mt5_invalid_stops_error(exc):
                 logger.debug("MT5 trailing stop update deferred for {} due to broker stop constraints: {}", symbol, exc)
+            elif _is_mt5_no_changes_error(exc):
+                logger.debug("MT5 trailing stop already matches broker position for {}: {}", symbol, exc)
             else:
                 logger.warning("MT5 trailing stop update skipped for {}: {}", symbol, exc)
 

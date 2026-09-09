@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import multiprocessing
 import queue
 import sys
 import threading
@@ -38,7 +39,134 @@ _ENTRY_PRICE_RETRY_SECONDS = 0.5
 # (webhook signal processing, position management loop, readiness checks,
 # startup reconciliation) through this lock so only one account is ever
 # "logged in" at a time.
+#
+# This lock/serialize approach fixed cross-contamination, but it also means
+# signal execution for N accounts takes N times as long as a single account
+# (each account's connect/login + order placement waits for the previous
+# account to fully finish and shut down). On a fast-moving symbol this shows
+# up as later accounts filling several pips/points worse than earlier ones.
+# `_AccountExecutionPool` below avoids that by running each account's signal
+# execution in its own OS process (each with its own independent MT5 login),
+# so all accounts place their orders concurrently instead of one at a time.
 _MT5_SESSION_LOCK = threading.Lock()
+
+
+def _build_mt5_connector_from_account_spec(account_spec: dict[str, Any]) -> MT5Connector:
+    """Build a real MT5Connector from plain (picklable) account data.
+
+    Used as the default connector builder for `_AccountExecutionPool` workers,
+    which run in separate OS processes and therefore cannot receive already-
+    constructed connector objects or closures capturing them.
+    """
+    return MT5Connector(
+        login=int(account_spec.get("login") or 0),
+        password=str(account_spec.get("password") or ""),
+        server=str(account_spec.get("server") or ""),
+        terminal_path=str(account_spec.get("terminal_path") or "") or None,
+        deviation=int(account_spec.get("deviation") or 20),
+        magic=int(account_spec.get("magic") or 0),
+    )
+
+
+def _account_worker_loop(
+    account_key: str | None,
+    connector_builder: Callable[[dict[str, Any]], MT5Connector],
+    account_spec: dict[str, Any],
+    settings: WebhookTradeSettings,
+    task_queue: Any,
+    result_queue: Any,
+) -> None:
+    """Long-lived per-account worker: logs in once, then processes signals as they arrive.
+
+    Runs in its own process (production) or thread (tests) so that this
+    account's MT5 session/login is fully independent of every other account's.
+    """
+    connector = connector_builder(account_spec)
+    connector.connect()
+    try:
+        while True:
+            task = task_queue.get()
+            if task is None:
+                return
+            try:
+                signal = task.get("signal") or {}
+                result = process_tradingview_signal(connector, signal, settings, account_key=account_key)
+                if account_key:
+                    result["account_key"] = account_key
+                result_queue.put({"status": "ok", "result": result})
+            except Exception as exc:  # noqa: BLE001 - reported to parent, not raised in the worker
+                result_queue.put({"status": "error", "error": str(exc), "account_key": account_key})
+    finally:
+        connector.shutdown()
+
+
+class _AccountExecutionPool:
+    """Runs one persistent worker (process by default) per account so signal
+    execution across accounts happens concurrently instead of sequentially.
+
+    `process_factory`/`queue_factory` are injectable so tests can substitute
+    threads + plain queues (sharing in-process fake connectors) instead of
+    real OS processes.
+    """
+
+    def __init__(
+        self,
+        jobs: list[dict[str, Any]],
+        *,
+        process_factory: Callable[..., Any] | None = None,
+        queue_factory: Callable[[], Any] | None = None,
+    ) -> None:
+        self._jobs = jobs
+        self._process_factory = process_factory or (
+            lambda target, args: multiprocessing.Process(target=target, args=args, daemon=True)
+        )
+        self._queue_factory = queue_factory or multiprocessing.Queue
+        self._workers: dict[str | None, dict[str, Any]] = {}
+
+    def start(self) -> None:
+        for job in self._jobs:
+            account_key = job.get("account_key")
+            task_q = self._queue_factory()
+            result_q = self._queue_factory()
+            process = self._process_factory(
+                _account_worker_loop,
+                (
+                    account_key,
+                    job["connector_builder"],
+                    job["account_spec"],
+                    job["settings"],
+                    task_q,
+                    result_q,
+                ),
+            )
+            process.start()
+            self._workers[account_key] = {"process": process, "task_queue": task_q, "result_queue": result_q}
+
+    def dispatch(self, signal: dict[str, str], remote_ip: str, timeout: float = 30.0) -> list[dict[str, Any]]:
+        for worker in self._workers.values():
+            worker["task_queue"].put({"signal": signal, "remote_ip": remote_ip})
+
+        results: list[dict[str, Any]] = []
+        errors: list[str] = []
+        for account_key, worker in self._workers.items():
+            outcome = worker["result_queue"].get(timeout=timeout)
+            if outcome.get("status") == "error":
+                errors.append(f"{account_key}: {outcome.get('error')}")
+                continue
+            results.append(outcome["result"])
+
+        if errors:
+            raise RuntimeError("; ".join(errors))
+        return results
+
+    def stop(self, timeout: float = 5.0) -> None:
+        for worker in self._workers.values():
+            try:
+                worker["task_queue"].put(None)
+            except Exception:  # noqa: BLE001 - best-effort shutdown
+                pass
+        for worker in self._workers.values():
+            worker["process"].join(timeout=timeout)
 
 
 @dataclass
@@ -994,6 +1122,29 @@ def start_tradingview_webhook_server(
             for idx, factory in enumerate(effective_connector_factories, start=1)
         ]
 
+    # Every spec needs picklable "account_spec" data (not just an in-process
+    # factory closure) to be dispatched to a separate OS process. Production
+    # (trading_bot/bot.py) always provides this; test doubles that only pass a
+    # `factory=lambda: fake_connector` fall back to the old in-process
+    # sequential path below, unchanged.
+    account_execution_pool: _AccountExecutionPool | None = None
+    if effective_connector_specs and all(spec.get("account_spec") for spec in effective_connector_specs):
+        pool_jobs = [
+            {
+                "account_key": str(spec.get("account_key") or "").strip() or None,
+                "connector_builder": spec.get("connector_builder") or _build_mt5_connector_from_account_spec,
+                "account_spec": spec["account_spec"],
+                "settings": effective_settings,
+            }
+            for spec in effective_connector_specs
+        ]
+        account_execution_pool = _AccountExecutionPool(pool_jobs)
+        account_execution_pool.start()
+        logger.info(
+            "TVWebhook parallel account execution pool started: account_count={}",
+            len(pool_jobs),
+        )
+
     reconciled_count = _reconcile_tracked_positions_from_mt5(
         settings=effective_settings,
         connector_specs=effective_connector_specs,
@@ -1064,6 +1215,29 @@ def start_tradingview_webhook_server(
                 remote_ip,
             )
             return {"status": "skipped", "reason": "bot_paused", "signal_id": signal.get("signal_id", "")}
+
+        if account_execution_pool is not None:
+            try:
+                results = account_execution_pool.dispatch(signal, remote_ip)
+            except Exception as exc:
+                _log_error(
+                    source="tv-webhook-process-signal",
+                    message=str(exc),
+                    category="signal_processing",
+                    details={
+                        "symbol": signal.get("symbol", ""),
+                        "timeframe": signal.get("timeframe", ""),
+                        "side": signal.get("side", ""),
+                        "signal_id": signal.get("signal_id", ""),
+                        "ip": remote_ip,
+                    },
+                )
+                raise
+            if len(results) == 1:
+                return results[0]
+            if results:
+                return {"status": "multi", "results": results}
+            return {"status": "rejected", "reason": "no_accounts"}
 
         results = []
         for connector_spec in effective_connector_specs:
@@ -1331,4 +1505,9 @@ def start_tradingview_webhook_server(
 
     server = _WebhookHTTPServer((host, port), _Handler)
     logger.info("TradingView webhook server listening on http://{}:{}{}", host, port, normalized_path)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        if account_execution_pool is not None:
+            account_execution_pool.stop()
+

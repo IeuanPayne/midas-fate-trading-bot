@@ -244,6 +244,22 @@ def validate_runtime_args(mode: str, order_pct: float, stop_pips: float) -> None
             raise ValueError(
                 "MT5 mode requires MT5_LOGIN/MT5_PASSWORD/MT5_SERVER or a named profile via MT5_ACCOUNT_PROFILES and MT5_ACCOUNT"
             )
+        if mode == "tv-webhook" and len(resolved_accounts) > 1:
+            # Each account gets its own persistent MT5 login (see
+            # _AccountExecutionPool in tradingview_webhook.py); accounts
+            # sharing a terminal_path would fight over the same terminal
+            # instance and log each other out.
+            path_counts: dict[str, int] = {}
+            for account in resolved_accounts:
+                path_key = str(account.get("terminal_path") or "").strip() or "<default MT5_TERMINAL_PATH>"
+                path_counts[path_key] = path_counts.get(path_key, 0) + 1
+            shared_paths = {path: count for path, count in path_counts.items() if count > 1}
+            if shared_paths:
+                raise ValueError(
+                    "tv-webhook mode requires each MT5 account profile to use its own separate "
+                    "terminal_path (a distinct installed MT5 terminal instance per account); "
+                    f"paths shared by multiple accounts: {shared_paths}"
+                )
         if order_pct <= 0 or order_pct > 1:
             raise ValueError("order-pct must be in (0, 1], where 0.01 means 1%")
         if stop_pips <= 0:

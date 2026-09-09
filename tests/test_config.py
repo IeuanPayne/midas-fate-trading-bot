@@ -9,6 +9,12 @@ def _set_valid_runtime_constants(monkeypatch):
     monkeypatch.setattr(config, "MT5_LOGIN", "1")
     monkeypatch.setattr(config, "MT5_PASSWORD", "x")
     monkeypatch.setattr(config, "MT5_SERVER", "demo")
+    # Isolate tests from whatever real MT5_ACCOUNT(S)/PROFILES a developer's
+    # local .env may define (this repo's own .env has multi-account config).
+    monkeypatch.setattr(config, "MT5_ACCOUNT", "")
+    monkeypatch.setattr(config, "MT5_DEFAULT_ACCOUNT", "")
+    monkeypatch.setattr(config, "MT5_ACCOUNT_PROFILES", {})
+    monkeypatch.setattr(config, "MT5_ACCOUNTS", [])
     monkeypatch.setattr(config, "MAX_DAILY_LOSS_USDT", 0.0)
     monkeypatch.setattr(config, "MAX_DRAWDOWN_PCT", 0.0)
     monkeypatch.setattr(config, "MAX_CONSECUTIVE_LOSSES", 0)
@@ -74,6 +80,30 @@ def test_validate_runtime_args_rejects_missing_mt5_fields(monkeypatch):
         assert False, "expected ValueError"
     except ValueError as exc:
         assert "MT5_LOGIN" in str(exc)
+
+
+def test_validate_runtime_args_rejects_shared_terminal_path_across_accounts(monkeypatch):
+    _set_valid_runtime_constants(monkeypatch)
+    monkeypatch.setattr(config, "MT5_ACCOUNT_PROFILES", {
+        "1k": {"login": "111", "password": "x", "server": "demo", "terminal_path": "C:/MT5/terminal64.exe"},
+        "10k": {"login": "222", "password": "y", "server": "demo", "terminal_path": "C:/MT5/terminal64.exe"},
+    })
+    monkeypatch.setattr(config, "MT5_ACCOUNTS", ["1k", "10k"])
+    try:
+        config.validate_runtime_args(mode="tv-webhook", order_pct=0.1, stop_pips=0.7)
+        assert False, "expected ValueError"
+    except ValueError as exc:
+        assert "terminal_path" in str(exc)
+
+
+def test_validate_runtime_args_allows_distinct_terminal_paths_per_account(monkeypatch):
+    _set_valid_runtime_constants(monkeypatch)
+    monkeypatch.setattr(config, "MT5_ACCOUNT_PROFILES", {
+        "1k": {"login": "111", "password": "x", "server": "demo", "terminal_path": "C:/MT5-1k/terminal64.exe"},
+        "10k": {"login": "222", "password": "y", "server": "demo", "terminal_path": "C:/MT5-10k/terminal64.exe"},
+    })
+    monkeypatch.setattr(config, "MT5_ACCOUNTS", ["1k", "10k"])
+    config.validate_runtime_args(mode="tv-webhook", order_pct=0.1, stop_pips=0.7)
 
 
 def test_resolve_mt5_account_uses_named_profile(monkeypatch):

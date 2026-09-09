@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import queue
 import threading
 import time
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from trading_bot import admin_control
 from trading_bot.state_store import TradingStateStore
 from trading_bot.tradingview_webhook import (
     WebhookTradeSettings,
+    _AccountExecutionPool,
     _as_override_bool,
     _as_override_float,
     _as_override_int,
@@ -1435,3 +1437,117 @@ def test_reconcile_tracked_positions_from_mt5_uses_flexible_lookup(tmp_path):
     tracked = store.get_position("main|euraud:5m")
     assert tracked is not None
     assert tracked["symbol"] == "euraud"
+
+
+def _threaded_pool(jobs: list[dict]) -> _AccountExecutionPool:
+    # Real production usage dispatches to separate OS processes (via
+    # multiprocessing.Process); tests substitute threads + plain queue.Queue
+    # so in-process fake connectors can be shared/inspected directly.
+    return _AccountExecutionPool(
+        jobs,
+        process_factory=lambda target, args: threading.Thread(target=target, args=args, daemon=True),
+        queue_factory=queue.Queue,
+    )
+
+
+def test_account_execution_pool_dispatches_accounts_concurrently(tmp_path):
+    settings = _settings(str(tmp_path / "tv_state.db"))
+
+    class _SlowConnector(_FakeConnector):
+        def get_symbol_price(self, symbol: str, side: str = "BUY") -> float:
+            time.sleep(0.3)
+            return super().get_symbol_price(symbol, side=side)
+
+    fast_connector = _FakeConnector()
+    slow_connector = _SlowConnector()
+
+    pool = _threaded_pool(
+        [
+            {
+                "account_key": "fast",
+                "connector_builder": lambda _spec: fast_connector,
+                "account_spec": {},
+                "settings": settings,
+            },
+            {
+                "account_key": "slow",
+                "connector_builder": lambda _spec: slow_connector,
+                "account_spec": {},
+                "settings": settings,
+            },
+        ]
+    )
+    pool.start()
+    try:
+        signal = {
+            "symbol": "EURAUD",
+            "side": "BUY",
+            "timeframe": "5m",
+            "strategy_id": "manual",
+            "signal_id": "pool-concurrent-001",
+            "timestamp": "2026-07-29T20:00:00Z",
+        }
+        started_at = time.monotonic()
+        results = pool.dispatch(signal, "127.0.0.1", timeout=5)
+        elapsed = time.monotonic() - started_at
+    finally:
+        pool.stop()
+
+    # Sequential execution would take >= 0.3s (slow) + 0.3s (fast, plus retries);
+    # concurrent execution should take roughly max(slow, fast) ~= 0.3s.
+    assert elapsed < 0.55
+    account_keys = {result.get("account_key") for result in results}
+    assert account_keys == {"fast", "slow"}
+    assert len(fast_connector.orders) == 1
+    assert len(slow_connector.orders) == 1
+
+
+def test_account_execution_pool_reports_one_account_error_without_blocking_others(tmp_path):
+    settings = _settings(str(tmp_path / "tv_state.db"))
+
+    class _BrokenConnector(_FakeConnector):
+        def get_symbol_price(self, symbol: str, side: str = "BUY") -> float:
+            raise RuntimeError("mt5 tick unavailable")
+
+    healthy_connector = _FakeConnector()
+    broken_connector = _BrokenConnector()
+
+    pool = _threaded_pool(
+        [
+            {
+                "account_key": "healthy",
+                "connector_builder": lambda _spec: healthy_connector,
+                "account_spec": {},
+                "settings": settings,
+            },
+            {
+                "account_key": "broken",
+                "connector_builder": lambda _spec: broken_connector,
+                "account_spec": {},
+                "settings": settings,
+            },
+        ]
+    )
+    pool.start()
+    try:
+        signal = {
+            "symbol": "EURAUD",
+            "side": "BUY",
+            "timeframe": "5m",
+            "strategy_id": "manual",
+            "signal_id": "pool-error-001",
+            "timestamp": "2026-07-29T20:00:00Z",
+        }
+        try:
+            pool.dispatch(signal, "127.0.0.1", timeout=5)
+            raised = False
+        except RuntimeError as exc:
+            raised = True
+            assert "broken" in str(exc)
+    finally:
+        pool.stop()
+
+    assert raised
+    # The healthy account's order still went through even though the other failed.
+    assert len(healthy_connector.orders) == 1
+    assert len(broken_connector.orders) == 0
