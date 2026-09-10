@@ -78,6 +78,12 @@ var int specBarsSinceArm = 0
 var float specTop = na
 var float specBot = na
 var float specMinConfirmDist = na
+// Intrabar lock for Spec v2. `varip` persists across realtime updates within the same bar.
+varip bool specTouchFiredThisBar = false
+
+// Reset the intrabar lock at the first update of each new candle.
+if barstate.isnew
+    specTouchFiredThisBar := false
 
 longSignal = false
 shortSignal = false
@@ -184,20 +190,26 @@ if barstate.isconfirmed
             specArmedRetest := "NONE"
             specBarsSinceArm := 0
 
-// Retest-touch check runs every tick, including the live/unconfirmed bar, so once a breakout is
-// armed the alert fires the instant price touches the channel instead of waiting for bar close.
-if signalMode == "200 Channel Retest (Spec v2)"
+// Spec v2 retest-touch check runs on EVERY realtime update.
+// Once a breakout has been validated and armed, the first live touch of the 200 EMA band
+// fires immediately. The varip lock prevents any second signal on the same candle.
+if signalMode == "200 Channel Retest (Spec v2)" and not specTouchFiredThisBar
     if specArmedRetest == "BULL"
         touchedBull = low <= specTop
-        if specEntryOnTouch ? touchedBull : touchedBull and close >= specTop
+        validBullTouch = specEntryOnTouch ? touchedBull : touchedBull and close >= specTop
+        if validBullTouch
             longSignal := true
+            specTouchFiredThisBar := true
+            // Keep the historical state stable intrabar; clear the armed retest on bar close.
             if barstate.isconfirmed
                 specArmedRetest := "NONE"
                 specBarsSinceArm := 0
     else if specArmedRetest == "BEAR"
         touchedBear = high >= specBot
-        if specEntryOnTouch ? touchedBear : touchedBear and close <= specBot
+        validBearTouch = specEntryOnTouch ? touchedBear : touchedBear and close <= specBot
+        if validBearTouch
             shortSignal := true
+            specTouchFiredThisBar := true
             if barstate.isconfirmed
                 specArmedRetest := "NONE"
                 specBarsSinceArm := 0
@@ -256,5 +268,5 @@ specTouchedHist = showSpecDebug and isSpecMode and barstate.isconfirmed and ((sp
 plotchar(specTouchedHist, title="Spec v2 Touched (history)", char="T", location=location.belowbar, color=color.white, size=size.tiny)
 
 // Alerts
-alertcondition(longSignal, title="PB-EMA Long", message='{"secret":"YOUR_TV_WEBHOOK_SECRET","strategy_id":"pb-ema","signal_id":"{{ticker}}-{{interval}}-{{timenow}}-long","symbol":"{{ticker}}","timeframe":"{{interval}}","side":"buy","timestamp":"{{timenow}}"}')
-alertcondition(shortSignal, title="PB-EMA Short", message='{"secret":"YOUR_TV_WEBHOOK_SECRET","strategy_id":"pb-ema","signal_id":"{{ticker}}-{{interval}}-{{timenow}}-short","symbol":"{{ticker}}","timeframe":"{{interval}}","side":"sell","timestamp":"{{timenow}}"}')
+alertcondition(longSignal, title="PB-EMA Long", message='{"secret":"YOUR_TV_WEBHOOK_SECRET","strategy_id":"pb-ema","signal_id":"{{ticker}}-{{interval}}-{{timenow}}-long","symbol":"{{ticker}}","timeframe":"{{interval}}","side":"buy","price":"{{close}}","timestamp":"{{timenow}}"}')
+alertcondition(shortSignal, title="PB-EMA Short", message='{"secret":"YOUR_TV_WEBHOOK_SECRET","strategy_id":"pb-ema","signal_id":"{{ticker}}-{{interval}}-{{timenow}}-short","symbol":"{{ticker}}","timeframe":"{{interval}}","side":"sell","price":"{{close}}","timestamp":"{{timenow}}"}')
