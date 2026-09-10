@@ -464,6 +464,7 @@ def validate_and_normalize_alert(
     side = _normalize_side(payload.get("side"))
     strategy_id = str(payload.get("strategy_id") or payload.get("strategy") or "tv").strip() or "tv"
     timestamp = str(payload.get("timestamp") or payload.get("time") or _utc_now_iso()).strip() or _utc_now_iso()
+    signal_price = str(payload.get("price") or "").strip()
 
     if allowed_symbols:
         whitelist = {item.upper() for item in allowed_symbols}
@@ -486,6 +487,7 @@ def validate_and_normalize_alert(
         "timeframe": timeframe,
         "side": side,
         "timestamp": timestamp,
+        "signal_price": signal_price,
     }
 
 
@@ -832,13 +834,14 @@ def process_tradingview_signal(
         state_store.set_runtime_state(f"trade_cooldown:{scoped_position_key}", {"last_trade_at": _utc_now_iso()})
 
     logger.info(
-        "TradingView signal executed: symbol={} broker_symbol={} timeframe={} side={} volume={} entry={} sl={} tp={} strategy_id={} signal_id={} magic={} pip_size={} sl_pips={} tp_pips={} risk_pct={} fixed_lot={}",
+        "TradingView signal executed: symbol={} broker_symbol={} timeframe={} side={} volume={} entry={} signal_price={} sl={} tp={} strategy_id={} signal_id={} magic={} pip_size={} sl_pips={} tp_pips={} risk_pct={} fixed_lot={}",
         symbol,
         broker_symbol,
         timeframe,
         side,
         volume,
         entry_price,
+        signal.get("signal_price", ""),
         sl,
         tp,
         signal["strategy_id"],
@@ -1472,12 +1475,13 @@ def start_tradingview_webhook_server(
                 outcome = str(result.get("status", "unknown"))
                 reason = str(result.get("reason", ""))
                 logger.info(
-                    "TVWebhook outcome=accepted status={} symbol={} timeframe={} side={} signal_id={} ip={} reason={}",
+                    "TVWebhook outcome=accepted status={} symbol={} timeframe={} side={} signal_id={} signal_price={} ip={} reason={}",
                     outcome,
                     signal.get("symbol", ""),
                     signal.get("timeframe", ""),
                     signal.get("side", ""),
                     signal.get("signal_id", ""),
+                    signal.get("signal_price", ""),
                     remote_ip,
                     reason,
                 )
