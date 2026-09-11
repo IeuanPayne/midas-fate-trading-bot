@@ -441,6 +441,26 @@ def _is_source_ip_allowed(remote_ip: str, allowed_networks: list[ipaddress._Base
     return any(addr in network for network in allowed_networks)
 
 
+def _normalize_timeframe_value(raw: str) -> str:
+    # TradingView's {{interval}} placeholder sends raw values like "5", "60", "D", "W"
+    # instead of the "5m"/"1h"/"1d" style used by TV_ALLOWED_TIMEFRAMES; normalize both.
+    value = raw.strip().lower()
+    if value in ("d", "1d"):
+        return "1d"
+    if value in ("w", "1w"):
+        return "1w"
+    if value in ("m", "1mo", "mn"):
+        return "1mo"
+    if value.isdigit():
+        minutes = int(value)
+        if minutes % 1440 == 0:
+            return f"{minutes // 1440}d"
+        if minutes % 60 == 0:
+            return f"{minutes // 60}h"
+        return f"{minutes}m"
+    return value
+
+
 def validate_and_normalize_alert(
     payload: dict[str, Any],
     secret: str,
@@ -457,7 +477,7 @@ def validate_and_normalize_alert(
     if not symbol:
         raise ValueError("symbol is required")
 
-    timeframe = str(payload.get("timeframe") or payload.get("interval") or "").strip().lower()
+    timeframe = _normalize_timeframe_value(str(payload.get("timeframe") or payload.get("interval") or ""))
     if not timeframe:
         timeframe = "15m"
 
