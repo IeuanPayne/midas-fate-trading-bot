@@ -31,6 +31,8 @@ lineColor = input.color(color.white, "Line Color")
 showFill = input.bool(true, "Show Fill")
 fillColorInput = input.color(color.rgb(120, 123, 134, 67), "Neutral Fill Color")
 
+alertCooldownMinutes = input.int(30, "Alert Cooldown (Minutes)", minval=0, group="Alerts", tooltip="Suppresses new long/short signals for this many minutes after the last one fired. 0 disables cooldown.")
+
 // EMAs
 ema1 = ta.ema(close, ema1Len)
 ema2 = ta.ema(close, ema2Len)
@@ -213,6 +215,18 @@ if signalMode == "200 Channel Retest (Spec v2)" and not specTouchFiredThisBar
             if barstate.isconfirmed
                 specArmedRetest := "NONE"
                 specBarsSinceArm := 0
+
+// Alert cooldown: block new signals within N minutes of the last one that actually fired
+var float lastAlertTime = na
+cooldownMs = alertCooldownMinutes * 60 * 1000
+inAlertCooldown = alertCooldownMinutes > 0 and not na(lastAlertTime) and (time - lastAlertTime) < cooldownMs
+
+if inAlertCooldown
+    longSignal := false
+    shortSignal := false
+
+if longSignal or shortSignal
+    lastAlertTime := time
 
 // Plots
 p1 = plot(showBaseEmaChannel ? ema1 : na, color=lineColor, title="EMA1")
