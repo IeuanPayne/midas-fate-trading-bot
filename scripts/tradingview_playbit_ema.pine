@@ -202,19 +202,18 @@ if signalMode == "200 Channel Retest (Spec v2)" and not specTouchFiredThisBar
         if validBullTouch
             longSignal := true
             specTouchFiredThisBar := true
-            // Keep the historical state stable intrabar; clear the armed retest on bar close.
-            if barstate.isconfirmed
-                specArmedRetest := "NONE"
-                specBarsSinceArm := 0
     else if specArmedRetest == "BEAR"
         touchedBear = high >= specBot
         validBearTouch = specEntryOnTouch ? touchedBear : touchedBear and close <= specBot
         if validBearTouch
             shortSignal := true
             specTouchFiredThisBar := true
-            if barstate.isconfirmed
-                specArmedRetest := "NONE"
-                specBarsSinceArm := 0
+
+// Disarm on bar close whenever this bar fired a touch, independent of the intrabar lock above,
+// so the next candle can't re-touch the same already-consumed retest zone.
+if signalMode == "200 Channel Retest (Spec v2)" and barstate.isconfirmed and specTouchFiredThisBar
+    specArmedRetest := "NONE"
+    specBarsSinceArm := 0
 
 // Alert cooldown: block new signals within N minutes of the last one that actually fired
 var float lastAlertTime = na
