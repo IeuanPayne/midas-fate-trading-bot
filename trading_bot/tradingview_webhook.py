@@ -94,7 +94,7 @@ def _account_worker_loop(
                 if account_key:
                     result["account_key"] = account_key
                 result_queue.put({"status": "ok", "result": result})
-            except Exception as exc:  # noqa: BLE001 - reported to parent, not raised in the worker
+            except Exception as exc:  # reported to parent, not raised in the worker
                 result_queue.put({"status": "error", "error": str(exc), "account_key": account_key})
     finally:
         connector.shutdown()
@@ -185,7 +185,7 @@ class _AccountExecutionPool:
         for worker in self._workers.values():
             try:
                 worker["task_queue"].put(None)
-            except Exception:  # noqa: BLE001 - best-effort shutdown
+            except Exception:  # best-effort shutdown
                 pass
         for worker in self._workers.values():
             worker["process"].join(timeout=timeout)
