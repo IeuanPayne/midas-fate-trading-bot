@@ -19,7 +19,7 @@ Setup:
    TELEGRAM_SOURCE_CHAT_ID=@channelusername            # public source channel
    TELEGRAM_BOT_TOKEN=<token from BotFather>
    TELEGRAM_DEST_CHAT_ID=<destination channel id or @username>
-   TELEGRAM_MATCH_PATTERN=^Analysis\\s+\\d+              # optional, this is the default
+   TELEGRAM_MATCH_PATTERN=^(?:Analysis|SET\\s*UP)\\s+\\d+  # optional, this is the default (matches "Analysis 7" or "SET UP 14")
 3. Run this script directly in your own terminal (not via an automated tool):
        python -m trading_bot.telegram_forwarder
    The first run asks for the Telegram login code sent to your account (and

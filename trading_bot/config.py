@@ -138,7 +138,7 @@ TV_TRADE_COOLDOWN_MINUTES = _as_float(os.getenv("TV_TRADE_COOLDOWN_MINUTES"), de
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_SOURCE_CHAT_ID = os.getenv("TELEGRAM_SOURCE_CHAT_ID")
 TELEGRAM_DEST_CHAT_ID = os.getenv("TELEGRAM_DEST_CHAT_ID")
-TELEGRAM_MATCH_PATTERN = os.getenv("TELEGRAM_MATCH_PATTERN", r"^Analysis\s+\d+")
+TELEGRAM_MATCH_PATTERN = os.getenv("TELEGRAM_MATCH_PATTERN", r"^(?:Analysis|SET\s*UP)\s+\d+")
 # Telethon (user account) settings for reading channels the bot isn't an admin of.
 TELEGRAM_API_ID = _as_int(os.getenv("TELEGRAM_API_ID"), default=0) or None
 TELEGRAM_API_HASH = os.getenv("TELEGRAM_API_HASH")
