@@ -126,8 +126,8 @@ class _AccountExecutionPool:
     def start(self) -> None:
         for job in self._jobs:
             account_key = job.get("account_key")
-            task_q = self._queue_factory()
-            result_q = self._queue_factory()
+            task_q: Any = self._queue_factory()
+            result_q: Any = self._queue_factory()
             process = self._process_factory(
                 _account_worker_loop,
                 (
