@@ -5,7 +5,15 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-load_dotenv()
+# Lets multiple bot instances share one repo checkout while each loading its own
+# settings (e.g. one process per strategy variant on a single VPS), since
+# load_dotenv() with no args always resolves to the repo's default .env
+# regardless of the process's working directory.
+_env_file_override = os.getenv("TRADING_BOT_ENV_FILE")
+if _env_file_override:
+    load_dotenv(dotenv_path=_env_file_override, override=True)
+else:
+    load_dotenv()
 
 
 def _as_bool(value: str, default: bool = False) -> bool:
@@ -165,6 +173,7 @@ MT5_ACCOUNT_PROFILES = _as_json_dict(os.getenv("MT5_ACCOUNT_PROFILES"))
 MT5_ACCOUNTS = _as_csv_list(os.getenv("MT5_ACCOUNTS") or os.getenv("MT5_ACCOUNT") or os.getenv("MT5_DEFAULT_ACCOUNT"))
 MT5_SYMBOL = os.getenv("MT5_SYMBOL", "BTCUSD")
 MT5_STATE_FILE = os.getenv("MT5_STATE_FILE", "mt5_trading_state.db")
+BOT_LOG_FILE = os.getenv("BOT_LOG_FILE", "trading_bot.log")
 
 
 def resolve_mt5_account(

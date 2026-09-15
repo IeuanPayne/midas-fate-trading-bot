@@ -7,6 +7,7 @@ from . import config
 from .backtest import ema_channel_backtest
 from .binance_connector import BinanceConnector
 from .config import (
+    BOT_LOG_FILE,
     EMA1_LEN,
     EMA2_LEN,
     EMA3_LEN,
@@ -87,7 +88,7 @@ from .mt5_execution import run_mt5_trade
 from .state_store import TradingStateStore
 from .tradingview_webhook import WebhookTradeSettings, start_tradingview_webhook_server
 
-logger.add("trading_bot.log", rotation="10 MB", retention="7 days", level="DEBUG")
+logger.add(BOT_LOG_FILE, rotation="10 MB", retention="7 days", level="DEBUG")
 
 _INTERVAL_TO_PERIOD = {
     "1m": 1,

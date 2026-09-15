@@ -375,6 +375,41 @@ Wrapper log path:
 
 - `logs/tv_webhook_wrapper.log`
 
+## Running Multiple Strategy Variants (one VPS, one account per strategy)
+
+Each running bot process applies ONE global set of SL/TP/break-even/trailing
+settings to whichever account(s) it manages. To A/B test several strategy
+variants at once (e.g. different SL/TP/break-even distances), each variant
+needs its **own** bot process + its **own** MT5 account + its **own** webhook
+port, all sharing this one repo checkout.
+
+1. Install one extra MT5 terminal copy per strategy (own folder, own
+   `terminal_path`) and open/fund the corresponding demo/live account.
+2. Copy `deployment/env/strategy-N.env` for each variant and fill in the
+   `CHANGE_ME` placeholders (MT5 login/password/server/terminal_path, a unique
+   `TV_WEBHOOK_SECRET`, and the TradingView-allowed timeframe(s)). These files
+   are already gitignored (matches the `ENV/` rule) - keep secrets out of git.
+3. On the TradingView chart(s) for each strategy, set the indicator's
+   `Signal Mode` to `200 Channel Retest (Spec v2)` and `Spec Min Breakout Move
+   (pips)` to that strategy's "armour" value, then add an alert whose message
+   points at that strategy's port/path (`http://<vps-ip>:<port><path>`, secret
+   matching `TV_WEBHOOK_SECRET`). Strategies tested across 5m/15m/30m need
+   three alerts (one per chart timeframe) all pointing at the SAME port -
+   `TV_POSITION_POLICY=single_timeframe` in that env file keeps each
+   timeframe's position/magic number independent on the one account.
+4. Register a scheduled task per strategy in one go:
+
+   ```powershell
+   .\scripts\windows\register_strategy_bots.ps1 -RepoPath C:\midas-fate-trading-bot
+   ```
+
+   This runs each strategy through `run_tv_webhook_bot.ps1 -EnvFile
+   deployment\env\strategy-N.env`, which sets `TRADING_BOT_ENV_FILE` so
+   `trading_bot.config` loads that strategy's settings instead of the repo's
+   default `.env` - each process still gets its own state file
+   (`MT5_STATE_FILE`) and log file (`BOT_LOG_FILE`) as defined in its env file,
+   so concurrent processes never clash or interleave.
+
 ## Testing
 
 ```bash
