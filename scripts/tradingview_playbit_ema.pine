@@ -15,7 +15,7 @@ touchEmaSource = input.string("Anchor Close", "Touch EMA", options=["EMA1", "EMA
 anchorEmaLen = input.int(200, "Anchor EMA Length", minval=1)
 specRetestExpiryBars = input.int(0, "Spec Retest Expiry Bars (0 = off)", minval=0)
 specEntryOnTouch = input.bool(true, "Spec Entry On Touch")
-specMinConfirmPips = input.float(40, "Spec Min Breakout Move (pips)", minval=0)
+specMinConfirmPips = input.float(65, "Spec Min Breakout Move (pips)", minval=0)
 specPipSize = 0.1
 showAnchorBand = input.bool(true, "Show Anchor EMA Band")
 showBaseEmaChannel = input.bool(false, "Show Base EMA Channel")
@@ -80,12 +80,21 @@ var int specBarsSinceArm = 0
 var float specTop = na
 var float specBot = na
 var float specMinConfirmDist = na
+// Identifies the current arm cycle so a signal can fire at most once per cycle, regardless of
+// exactly when the bar-close disarm logic below runs relative to the next bar's touch check.
+var int specArmGeneration = 0
+var int specFiredGeneration = -1
 // Intrabar lock for Spec v2. `varip` persists across realtime updates within the same bar.
 varip bool specTouchFiredThisBar = false
 
 // Reset the intrabar lock at the first update of each new candle.
 if barstate.isnew
     specTouchFiredThisBar := false
+
+// Alert cooldown: gates the Spec v2 touch-fire and the final signal, not arming/confirming.
+var float lastAlertTime = na
+cooldownMs = alertCooldownMinutes * 60 * 1000
+inAlertCooldown = alertCooldownMinutes > 0 and not na(lastAlertTime) and (time - lastAlertTime) < cooldownMs
 
 longSignal = false
 shortSignal = false
@@ -165,15 +174,19 @@ if barstate.isconfirmed
 
         // A fresh cross starts the PENDING phase: the breakout must still prove itself by
         // traveling specMinConfirmDist beyond the band before a retest entry is armed.
+        // Not gated by cooldown: arming/confirming must track price in real time, otherwise a
+        // breakout that starts mid-cooldown can miss its single-bar confirm-distance check.
         if specState != "IN_CHANNEL" and specState != specLastOuterState
             if specLastOuterState == "BELOW" and specState == "ABOVE"
                 specArmedRetest := "PENDING_BULL"
                 specBarsSinceArm := 0
                 specArmedThisBar := true
+                specArmGeneration += 1
             else if specLastOuterState == "ABOVE" and specState == "BELOW"
                 specArmedRetest := "PENDING_BEAR"
                 specBarsSinceArm := 0
                 specArmedThisBar := true
+                specArmGeneration += 1
             specLastOuterState := specState
 
         if specArmedRetest == "PENDING_BULL"
@@ -194,20 +207,24 @@ if barstate.isconfirmed
 
 // Spec v2 retest-touch check runs on EVERY realtime update.
 // Once a breakout has been validated and armed, the first live touch of the 200 EMA band
-// fires immediately. The varip lock prevents any second signal on the same candle.
-if signalMode == "200 Channel Retest (Spec v2)" and not specTouchFiredThisBar
+// fires immediately. The varip lock prevents any second signal on the same candle; the
+// generation guard prevents a second signal on a later candle for the same arm cycle even if
+// the disarm block below hasn't reset specArmedRetest yet.
+if signalMode == "200 Channel Retest (Spec v2)" and not specTouchFiredThisBar and not inAlertCooldown and specFiredGeneration != specArmGeneration
     if specArmedRetest == "BULL"
         touchedBull = low <= specTop
         validBullTouch = specEntryOnTouch ? touchedBull : touchedBull and close >= specTop
         if validBullTouch
             longSignal := true
             specTouchFiredThisBar := true
+            specFiredGeneration := specArmGeneration
     else if specArmedRetest == "BEAR"
         touchedBear = high >= specBot
         validBearTouch = specEntryOnTouch ? touchedBear : touchedBear and close <= specBot
         if validBearTouch
             shortSignal := true
             specTouchFiredThisBar := true
+            specFiredGeneration := specArmGeneration
 
 // Disarm on bar close whenever this bar fired a touch, independent of the intrabar lock above,
 // so the next candle can't re-touch the same already-consumed retest zone.
@@ -215,11 +232,7 @@ if signalMode == "200 Channel Retest (Spec v2)" and barstate.isconfirmed and spe
     specArmedRetest := "NONE"
     specBarsSinceArm := 0
 
-// Alert cooldown: block new signals within N minutes of the last one that actually fired
-var float lastAlertTime = na
-cooldownMs = alertCooldownMinutes * 60 * 1000
-inAlertCooldown = alertCooldownMinutes > 0 and not na(lastAlertTime) and (time - lastAlertTime) < cooldownMs
-
+// Final safety net: also block the other (non-Spec-v2) signal modes during cooldown.
 if inAlertCooldown
     longSignal := false
     shortSignal := false
