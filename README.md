@@ -380,8 +380,14 @@ Wrapper log path:
 Each running bot process applies ONE global set of SL/TP/break-even/trailing
 settings to whichever account(s) it manages. To A/B test several strategy
 variants at once (e.g. different SL/TP/break-even distances), each variant
-needs its **own** bot process + its **own** MT5 account + its **own** webhook
-port, all sharing this one repo checkout.
+needs its **own** bot process + its **own** MT5 account + its **own** internal
+webhook port, all sharing this one repo checkout.
+
+TradingView webhook URLs only accept port 80 or 443 (custom ports are
+rejected in the alert dialog itself) - see [TradingView's webhook
+docs](https://www.tradingview.com/support/solutions/43000529348-about-webhooks/).
+So every strategy's bot process binds a private `127.0.0.1`-only port, and one
+nginx instance on port 80 fans out to the right process by URL path.
 
 1. Install one extra MT5 terminal copy per strategy (own folder, own
    `terminal_path`) and open/fund the corresponding demo/live account.
@@ -389,15 +395,30 @@ port, all sharing this one repo checkout.
    `CHANGE_ME` placeholders (MT5 login/password/server/terminal_path, a unique
    `TV_WEBHOOK_SECRET`, and the TradingView-allowed timeframe(s)). These files
    are already gitignored (matches the `ENV/` rule) - keep secrets out of git.
-3. On the TradingView chart(s) for each strategy, set the indicator's
+3. If your bot is currently bound directly to port 80 (the older single-account
+   setup), move it to an internal port too, e.g. set `TV_WEBHOOK_PORT=8100` and
+   `TV_WEBHOOK_HOST=127.0.0.1` in its `.env`, so nginx can own port 80.
+4. Install the nginx reverse-proxy config that fans out port 80 by path:
+
+   ```powershell
+   .\deployment\scripts\windows\setup-nginx-tradingview-webhooks.ps1 -PublicIp <your-vps-public-ip>
+   ```
+
+   This installs `deployment/nginx/tradingview-webhooks.conf`, which proxies
+   `/tradingview/webhook` -> `127.0.0.1:8100` (main bot) and
+   `/tradingview/strategy-N/webhook` -> `127.0.0.1:810N` (strategy N), and
+   allowlists only TradingView's documented webhook IPs per location (the app
+   itself now only ever sees connections from nginx on `127.0.0.1`).
+5. On the TradingView chart(s) for each strategy, set the indicator's
    `Signal Mode` to `200 Channel Retest (Spec v2)` and `Spec Min Breakout Move
-   (pips)` to that strategy's "armour" value, then add an alert whose message
-   points at that strategy's port/path (`http://<vps-ip>:<port><path>`, secret
-   matching `TV_WEBHOOK_SECRET`). Strategies tested across 5m/15m/30m need
-   three alerts (one per chart timeframe) all pointing at the SAME port -
+   (pips)` to that strategy's "armour" value, then add an alert whose webhook
+   URL is `http://<vps-public-ip>/tradingview/strategy-N/webhook` (no port
+   number), with the message's `"secret"` matching that strategy's
+   `TV_WEBHOOK_SECRET`. Strategies tested across 5m/15m/30m need three alerts
+   (one per chart timeframe) all pointing at the SAME URL -
    `TV_POSITION_POLICY=single_timeframe` in that env file keeps each
    timeframe's position/magic number independent on the one account.
-4. Register a scheduled task per strategy in one go:
+6. Register a scheduled task per strategy in one go:
 
    ```powershell
    .\scripts\windows\register_strategy_bots.ps1 -RepoPath C:\midas-fate-trading-bot
