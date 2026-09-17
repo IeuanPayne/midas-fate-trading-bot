@@ -17,6 +17,8 @@ input double TakeProfitPips       = 80.0;
 input double BreakEvenTriggerPips = 50.0;  // favorable move required before SL moves to break-even
 input double BreakEvenOffsetPips  = 4.0;   // SL is set this far beyond entry once triggered
 input int    Slippage             = 5;
+input bool   DebugLog             = false; // prints specArmedRetest/specTop/specBot after every confirmed bar
+input int    HistoryBarsToScan    = 5000;  // bars replayed on attach to establish the true bias/arm state instead of starting blank
 
 string   specLastOuterState  = "IN_CHANNEL";
 string   specArmedRetest     = "NONE";
@@ -39,6 +41,24 @@ int OnInit()
    biasChangeMinDist = BiasChangeMinPips * SpecPipSize;
    // Makes it unambiguous from the Journal alone which of the logged-in accounts this is trading.
    Print("PB-EMA EA: attached to account ", AccountNumber(), " (", AccountName(), ") on server ", AccountServer());
+
+   // Replays closed history so bias/arm state reflects reality instead of starting
+   // blank - without this, attaching mid-trend leaves armed=NONE forever because
+   // the very first transition (from the placeholder "IN_CHANNEL") is a no-op.
+   int barsToScan = MathMin(Bars - 2, HistoryBarsToScan);
+   for (int bar = barsToScan; bar >= 1; bar--)
+   {
+      if (bar + 1 < Bars)
+      {
+         ProcessConfirmedBar(bar + 1);
+         specTouchFiredThisBar = false;
+      }
+      CheckTouchAndFire(bar, false); // false = never place trades for historical touches
+   }
+   lastBarTime = Time[0];
+   Print("PB-EMA EA: backfilled ", barsToScan, " bars - bias=", specLastOuterState,
+         " armed=", specArmedRetest, " barsSinceArm=", specBarsSinceArm);
+
    return (INIT_SUCCEEDED);
 }
 
@@ -48,21 +68,19 @@ void OnTick()
    {
       // Bar[1] just closed (bar[0] is the newly forming one) - this is the MT4
       // equivalent of Pine's `if barstate.isconfirmed` block.
-      ProcessConfirmedBar();
+      ProcessConfirmedBar(1);
       lastBarTime = Time[0];
       specTouchFiredThisBar = false;
    }
 
-   bool inCooldown = (AlertCooldownMinutes > 0 && lastAlertTime > 0 &&
-                      (TimeCurrent() - lastAlertTime) < AlertCooldownMinutes * 60);
-   CheckTouchAndFire(inCooldown);
+   CheckTouchAndFire(0, true); // 0 = live/current forming bar, true = allowed to place real trades
    ManageBreakEven();
 }
 
-void ProcessConfirmedBar()
+void ProcessConfirmedBar(int shift)
 {
-   double anchorHigh  = iMA(NULL, 0, AnchorEmaLen, 0, MODE_EMA, PRICE_HIGH, 1);
-   double anchorClose = iMA(NULL, 0, AnchorEmaLen, 0, MODE_EMA, PRICE_CLOSE, 1);
+   double anchorHigh  = iMA(NULL, 0, AnchorEmaLen, 0, MODE_EMA, PRICE_HIGH, shift);
+   double anchorClose = iMA(NULL, 0, AnchorEmaLen, 0, MODE_EMA, PRICE_CLOSE, shift);
    specTop = MathMax(anchorHigh, anchorClose);
    specBot = MathMin(anchorHigh, anchorClose);
 
@@ -70,9 +88,9 @@ void ProcessConfirmedBar()
    // not merely beyond it - this is separate from specMinConfirmDist below,
    // which gates the later breakout-confirm step once already armed.
    string specState = "IN_CHANNEL";
-   if (Close[1] > specTop + biasChangeMinDist)
+   if (Close[shift] > specTop + biasChangeMinDist)
       specState = "ABOVE";
-   else if (Close[1] < specBot - biasChangeMinDist)
+   else if (Close[shift] < specBot - biasChangeMinDist)
       specState = "BELOW";
 
    if (specState != "IN_CHANNEL" && specState != specLastOuterState)
@@ -95,13 +113,13 @@ void ProcessConfirmedBar()
    if (specArmedRetest == "PENDING_BULL")
    {
       // Require a bar to have passed since arming so the same candle can't both arm and confirm.
-      if (specBarsSinceArm >= 1 && High[1] >= specTop + specMinConfirmDist)
+      if (specBarsSinceArm >= 1 && High[shift] >= specTop + specMinConfirmDist)
          specArmedRetest = "BULL";
       specBarsSinceArm++;
    }
    else if (specArmedRetest == "PENDING_BEAR")
    {
-      if (specBarsSinceArm >= 1 && Low[1] <= specBot - specMinConfirmDist)
+      if (specBarsSinceArm >= 1 && Low[shift] <= specBot - specMinConfirmDist)
          specArmedRetest = "BEAR";
       specBarsSinceArm++;
    }
@@ -123,33 +141,42 @@ void ProcessConfirmedBar()
       specArmedRetest = "NONE";
       specBarsSinceArm = 0;
    }
+
+   if (DebugLog)
+      Print("PB-EMA EA debug: shift=", shift, " bias=", specLastOuterState, " armed=", specArmedRetest,
+            " barsSinceArm=", specBarsSinceArm, " specTop=", specTop, " specBot=", specBot,
+            " lastClose=", Close[shift], " lastHigh=", High[shift], " lastLow=", Low[shift]);
 }
 
-void CheckTouchAndFire(bool inCooldown)
+void CheckTouchAndFire(int shift, bool allowTrade)
 {
+   bool inCooldown = allowTrade && AlertCooldownMinutes > 0 && lastAlertTime > 0 &&
+                     (TimeCurrent() - lastAlertTime) < AlertCooldownMinutes * 60;
    if (specTouchFiredThisBar || inCooldown || specFiredGeneration == specArmGeneration)
       return;
 
    if (specArmedRetest == "BULL")
    {
-      bool touched = (Low[0] <= specTop);
-      bool valid = SpecEntryOnTouch ? touched : (touched && Close[0] >= specTop);
+      bool touched = (Low[shift] <= specTop);
+      bool valid = SpecEntryOnTouch ? touched : (touched && Close[shift] >= specTop);
       if (valid)
-         FireSignal("buy");
+         FireSignal("buy", allowTrade);
    }
    else if (specArmedRetest == "BEAR")
    {
-      bool touched = (High[0] >= specBot);
-      bool valid = SpecEntryOnTouch ? touched : (touched && Close[0] <= specBot);
+      bool touched = (High[shift] >= specBot);
+      bool valid = SpecEntryOnTouch ? touched : (touched && Close[shift] <= specBot);
       if (valid)
-         FireSignal("sell");
+         FireSignal("sell", allowTrade);
    }
 }
 
-void FireSignal(string side)
+void FireSignal(string side, bool allowTrade)
 {
    specTouchFiredThisBar = true;
    specFiredGeneration = specArmGeneration;
+   if (!allowTrade)
+      return; // historical replay - update state only, never place a real trade
    lastAlertTime = TimeCurrent();
    PlaceTrade(side);
 }
