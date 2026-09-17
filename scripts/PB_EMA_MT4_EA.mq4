@@ -37,6 +37,8 @@ int OnInit()
 {
    specMinConfirmDist = SpecMinConfirmPips * SpecPipSize;
    biasChangeMinDist = BiasChangeMinPips * SpecPipSize;
+   // Makes it unambiguous from the Journal alone which of the logged-in accounts this is trading.
+   Print("PB-EMA EA: attached to account ", AccountNumber(), " (", AccountName(), ") on server ", AccountServer());
    return (INIT_SUCCEEDED);
 }
 
