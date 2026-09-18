@@ -23,8 +23,8 @@ input bool   ShowAnchorBand     = true;
 
 // "200 Channel Retest (Spec v2)" signal inputs - same semantics as the Pine
 // script / PB_EMA_MT4_Bridge.mq4 EA, ported here purely for visual plotting.
-input double SpecMinConfirmPips   = 65.0;
-input double BiasChangeMinPips    = 50.0; // close must be this far beyond the channel to flip the bias
+input double SpecMinConfirmPips   = 40.0;
+input double BiasChangeMinPips    = 0.0;  // close must be this far beyond the channel to flip the bias
 input double SpecPipSize          = 0.1;
 input bool   SpecEntryOnTouch     = true;
 input int    SpecRetestExpiryBars = 0;    // 0 = off

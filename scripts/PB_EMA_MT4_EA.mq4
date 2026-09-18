@@ -2,8 +2,8 @@
 #property description "Self-contained PB-EMA '200 Channel Retest (Spec v2)' EA: detects the signal and places/manages the trade directly in MT4 - no Python bot or webhook involved."
 
 input int    AnchorEmaLen         = 200;
-input double SpecMinConfirmPips   = 65.0;
-input double BiasChangeMinPips    = 50.0; // close must be this far beyond the channel to flip the bias
+input double SpecMinConfirmPips   = 50.0;
+input double BiasChangeMinPips    = 0.0;  // close must be this far beyond the channel to flip the bias
 input double SpecPipSize          = 0.1;
 input bool   SpecEntryOnTouch     = true;
 input int    SpecRetestExpiryBars = 0;   // 0 = off
@@ -155,17 +155,29 @@ void CheckTouchAndFire(int shift, bool allowTrade)
    if (specTouchFiredThisBar || inCooldown || specFiredGeneration == specArmGeneration)
       return;
 
+   // Retest must use the EMA channel for the bar being checked. For shift 0 this
+   // recalculates the 200 EMA channel on every tick, so the live entry is based
+   // on the current visible EMA rather than the frozen channel from bar[1].
+   double touchAnchorHigh  = iMA(NULL, 0, AnchorEmaLen, 0, MODE_EMA, PRICE_HIGH, shift);
+   double touchAnchorClose = iMA(NULL, 0, AnchorEmaLen, 0, MODE_EMA, PRICE_CLOSE, shift);
+   double touchTop          = MathMax(touchAnchorHigh, touchAnchorClose);
+   double touchBot          = MathMin(touchAnchorHigh, touchAnchorClose);
+
    if (specArmedRetest == "BULL")
    {
-      bool touched = (Low[shift] <= specTop);
-      bool valid = SpecEntryOnTouch ? touched : (touched && Close[shift] >= specTop);
+      // Bullish price is above the channel and retests downward: first contact is
+      // the upper edge of the live EMA channel. On live ticks, Bid is the chart price.
+      bool touched = allowTrade ? (Bid <= touchTop) : (Low[shift] <= touchTop);
+      bool valid = SpecEntryOnTouch ? touched : (touched && Close[shift] >= touchTop);
       if (valid)
          FireSignal("buy", allowTrade);
    }
    else if (specArmedRetest == "BEAR")
    {
-      bool touched = (High[shift] >= specBot);
-      bool valid = SpecEntryOnTouch ? touched : (touched && Close[shift] <= specBot);
+      // Bearish price is below the channel and retests upward: first contact is
+      // the lower edge of the live EMA channel.
+      bool touched = allowTrade ? (Bid >= touchBot) : (High[shift] >= touchBot);
+      bool valid = SpecEntryOnTouch ? touched : (touched && Close[shift] <= touchBot);
       if (valid)
          FireSignal("sell", allowTrade);
    }
