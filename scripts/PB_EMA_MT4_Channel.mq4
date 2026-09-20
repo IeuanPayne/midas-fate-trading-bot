@@ -30,6 +30,7 @@ input bool   SpecEntryOnTouch     = true;
 input int    SpecRetestExpiryBars = 0;    // 0 = off
 input int    AlertCooldownMinutes = 30;   // 0 = off
 input bool   EnableAlerts         = true; // Alert()/SendNotification() on live signals (never for historical backfill)
+input int    HistoryBarsToScan    = 5000; // caps the one-time full-history pass so attach/reload doesn't trip MT4's "indicator too slow" warning
 
 double ema1Buf[], ema2Buf[], ema3Buf[], ema4Buf[], ema5Buf[];
 double anchorHighBuf[], anchorCloseBuf[];
@@ -209,6 +210,11 @@ int start()
    int limit = Bars - counted - 1;
    if (limit < 0)
       limit = 0;
+   // Only the first (counted==0) pass can span the whole chart history - cap it,
+   // same as the EA's HistoryBarsToScan, since replaying 7 iMA() calls across
+   // every bar ever loaded is what triggers MT4's "indicator too slow" warning.
+   if (counted == 0 && HistoryBarsToScan > 0)
+      limit = MathMin(limit, HistoryBarsToScan);
 
    for (int i = limit; i >= 0; i--)
    {
