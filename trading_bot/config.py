@@ -145,6 +145,11 @@ TELEGRAM_API_HASH = os.getenv("TELEGRAM_API_HASH")
 TELEGRAM_PHONE = os.getenv("TELEGRAM_PHONE")
 TELEGRAM_SESSION_NAME = os.getenv("TELEGRAM_SESSION_NAME", "telegram_user_session")
 
+# Telegram -> MT4 zone-entry signal bridge (trading_bot/telegram_signal_bridge.py)
+TELEGRAM_SIGNAL_CHAT_ID = os.getenv("TELEGRAM_SIGNAL_CHAT_ID")
+TELEGRAM_SIGNAL_FILE_DIR = os.getenv("TELEGRAM_SIGNAL_FILE_DIR")
+TELEGRAM_SIGNAL_SYMBOLS = _as_csv_list(os.getenv("TELEGRAM_SIGNAL_SYMBOLS"))
+
 # Alerting settings
 ALERTS_ENABLED = _as_bool(os.getenv("ALERTS_ENABLED", "False"), default=False)
 ALERT_SMS_PROVIDER = os.getenv("ALERT_SMS_PROVIDER", "twilio")
