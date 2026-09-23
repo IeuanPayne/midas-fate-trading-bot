@@ -2,27 +2,27 @@
 #property description "PB-EMA '200 Channel Retest (Spec v2)' EA variant (builds on PB_EMA_MT4_EA_Trailing.mq4) that adds a 2nd averaging entry if price moves against the 1st entry - separate file for Strategy Tester backtesting without touching the other EA files."
 
 input int    AnchorEmaLen         = 200;
-input double SpecMinConfirmPips   = 50.0;
-input double BiasChangeMinPips    = 0.0;  // close must be this far beyond the channel to flip the bias
+input double SpecMinConfirmPipsLong  = 50.0; // BULL breakout confirm distance - governs buy signal quality only
+input double SpecMinConfirmPipsShort = 50.0; // BEAR breakout confirm distance - governs sell signal quality only
+input double BiasChangeMinPipsLong   = 40.0;  // close must be this far ABOVE the channel to flip bias to ABOVE (feeds buy signals only)
+input double BiasChangeMinPipsShort  = 40.0;  // close must be this far BELOW the channel to flip bias to BELOW (feeds sell signals only)
 input double SpecPipSize          = 0.1;
 input bool   SpecEntryOnTouch     = true;
 input int    SpecRetestExpiryBars = 0;   // 0 = off
-input int    AlertCooldownMinutes = 30;  // 0 = off
+input int    AlertCooldownMinutes = 15;  // 0 = off
 
 input int    MagicNumber          = 20260960; // 2nd-entry orders use MagicNumber+1 (20260961) - deliberately different from the other EA files' magic numbers
 input double LotPer1000Balance    = 0.02;  // lots per 1000 account balance; ignored if FixedLot > 0
 input double FixedLot             = 0.0;   // > 0 overrides balance-based sizing
 input double StopLossPips         = 80.0;
-input double TakeProfitPips       = 80.0;
+input double TakeProfitPips       = 110.0;
 input double BreakEvenTriggerPips = 50.0;  // favorable move required before the 1st entry's SL moves to break-even
 input double BreakEvenOffsetPips  = 4.0;   // SL is set this far beyond entry once triggered (also the trailing-stop floor, shared by both entries)
-input bool   UseTrailingStop      = false; // false = single-stage break-even only, never moves again (shared by both entries)
-input double TrailingStopPips     = 20.0;  // once triggered, SL trails this far behind the current price (shared by both entries)
+input bool   UseTrailingStop      = true;  // false = single-stage break-even only, never moves again (shared by both entries)
+input double TrailingStopPips     = 15.0;  // once triggered, SL trails this far behind the current price (shared by both entries)
 
 input double SecondEntryTriggerPips     = 50.0;  // adverse move from the 1st entry's own open price that triggers adding the 2nd entry
-input double SecondEntryStopLossPips    = 30.0;  // 2nd entry's own SL, measured from the 2nd entry's own open price
-input double SecondEntryTakeProfitPips  = 160.0; // 2nd entry's own TP, measured from the 2nd entry's own open price
-input double SecondEntryTrailTriggerPips = 100.0; // favorable move (from the 2nd entry's own open price) required before ITS SL starts trailing/break-even
+input double SecondEntryTrailTriggerPips = 90.0; // favorable move (from the 2nd entry's own open price) required before ITS SL starts trailing/break-even
 
 input int    Slippage             = 5;
 input bool   DebugLog             = false; // prints specArmedRetest/specTop/specBot after every confirmed bar
@@ -36,8 +36,10 @@ string   specArmedRetest     = "NONE";
 int      specBarsSinceArm    = 0;
 double   specTop             = 0.0;
 double   specBot             = 0.0;
-double   specMinConfirmDist  = 0.0;
-double   biasChangeMinDist   = 0.0;
+double   specMinConfirmDistLong  = 0.0;
+double   specMinConfirmDistShort = 0.0;
+double   biasChangeMinDistLong   = 0.0;
+double   biasChangeMinDistShort  = 0.0;
 // Identifies the current arm cycle so a signal can fire at most once per cycle,
 // same generation-counter fix applied to the Pine script version of this logic.
 int      specArmGeneration   = 0;
@@ -48,8 +50,10 @@ datetime lastAlertTime         = 0;
 
 int OnInit()
 {
-   specMinConfirmDist = SpecMinConfirmPips * SpecPipSize;
-   biasChangeMinDist = BiasChangeMinPips * SpecPipSize;
+   specMinConfirmDistLong  = SpecMinConfirmPipsLong * SpecPipSize;
+   specMinConfirmDistShort = SpecMinConfirmPipsShort * SpecPipSize;
+   biasChangeMinDistLong   = BiasChangeMinPipsLong * SpecPipSize;
+   biasChangeMinDistShort  = BiasChangeMinPipsShort * SpecPipSize;
    // Makes it unambiguous from the Journal alone which of the logged-in accounts this is trading.
    Print("PB-EMA EA (grid variant): attached to account ", AccountNumber(), " (", AccountName(), ") on server ", AccountServer());
 
@@ -137,13 +141,13 @@ void ProcessConfirmedBar(int shift)
    specTop = MathMax(anchorHigh, anchorClose);
    specBot = MathMin(anchorHigh, anchorClose);
 
-   // Bias only flips once a bar closes BiasChangeMinPips beyond the channel,
-   // not merely beyond it - this is separate from specMinConfirmDist below,
-   // which gates the later breakout-confirm step once already armed.
+   // Bias only flips once a bar closes BiasChangeMinPipsLong/Short beyond the channel,
+   // not merely beyond it - this is separate from specMinConfirmDistLong/Short below,
+   // which gate the later breakout-confirm step once already armed.
    string specState = "IN_CHANNEL";
-   if (Close[shift] > specTop + biasChangeMinDist)
+   if (Close[shift] > specTop + biasChangeMinDistLong)
       specState = "ABOVE";
-   else if (Close[shift] < specBot - biasChangeMinDist)
+   else if (Close[shift] < specBot - biasChangeMinDistShort)
       specState = "BELOW";
 
    if (specState != "IN_CHANNEL" && specState != specLastOuterState)
@@ -166,13 +170,13 @@ void ProcessConfirmedBar(int shift)
    if (specArmedRetest == "PENDING_BULL")
    {
       // Require a bar to have passed since arming so the same candle can't both arm and confirm.
-      if (specBarsSinceArm >= 1 && High[shift] >= specTop + specMinConfirmDist)
+      if (specBarsSinceArm >= 1 && High[shift] >= specTop + specMinConfirmDistLong)
          specArmedRetest = "BULL";
       specBarsSinceArm++;
    }
    else if (specArmedRetest == "PENDING_BEAR")
    {
-      if (specBarsSinceArm >= 1 && Low[shift] <= specBot - specMinConfirmDist)
+      if (specBarsSinceArm >= 1 && Low[shift] <= specBot - specMinConfirmDistShort)
          specArmedRetest = "BEAR";
       specBarsSinceArm++;
    }
@@ -360,12 +364,15 @@ void ManageSecondEntry()
       if (adverseMove < SecondEntryTriggerPips * SpecPipSize)
          continue;
 
-      OpenSecondEntry(OrderType() == OP_BUY ? "buy" : "sell");
+      // Share the exact same SL/TP PRICE as the 1st entry (not the same pip distance) -
+      // since the 2nd entry opens further away, this naturally works out to a tighter
+      // effective SL and a wider effective TP measured from its own open price.
+      OpenSecondEntry(OrderType() == OP_BUY ? "buy" : "sell", OrderStopLoss(), OrderTakeProfit());
       return; // only one 1st-entry position can ever be open at a time
    }
 }
 
-void OpenSecondEntry(string side)
+void OpenSecondEntry(string side, double firstEntrySl, double firstEntryTp)
 {
    double lots = CalculateLotSize();
    if (lots <= 0)
@@ -374,22 +381,10 @@ void OpenSecondEntry(string side)
       return;
    }
 
-   int    orderType;
-   double price, sl, tp;
-   if (side == "buy")
-   {
-      orderType = OP_BUY;
-      price = Ask;
-      sl = price - SecondEntryStopLossPips * SpecPipSize;
-      tp = price + SecondEntryTakeProfitPips * SpecPipSize;
-   }
-   else
-   {
-      orderType = OP_SELL;
-      price = Bid;
-      sl = price + SecondEntryStopLossPips * SpecPipSize;
-      tp = price - SecondEntryTakeProfitPips * SpecPipSize;
-   }
+   int    orderType = (side == "buy") ? OP_BUY : OP_SELL;
+   double price      = (side == "buy") ? Ask : Bid;
+   double sl = firstEntrySl;
+   double tp = firstEntryTp;
 
    ResetLastError();
    int ticket = OrderSend(Symbol(), orderType, lots, price, Slippage, sl, tp,
