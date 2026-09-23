@@ -21,6 +21,9 @@ input double TrailingStopPips     = 20.0;  // once triggered, SL trails this far
 input int    Slippage             = 5;
 input bool   DebugLog             = false; // prints specArmedRetest/specTop/specBot after every confirmed bar
 input int    HistoryBarsToScan    = 5000;  // bars replayed on attach to establish the true bias/arm state instead of starting blank
+input bool   AvoidWeekendGap      = false; // false = no behavior change; true = flatten open positions and block new entries ahead of the weekly close
+input int    WeekendFlattenDay    = 5;     // day of week to start flattening (MQL4 DayOfWeek(): 0=Sunday...6=Saturday, 5=Friday)
+input int    WeekendFlattenHour   = 20;    // server-time hour on WeekendFlattenDay to start flattening/blocking (0-23) - tune to your broker's actual weekly close time
 
 string   specLastOuterState  = "IN_CHANNEL";
 string   specArmedRetest     = "NONE";
@@ -75,8 +78,43 @@ void OnTick()
       specTouchFiredThisBar = false;
    }
 
-   CheckTouchAndFire(0, true); // 0 = live/current forming bar, true = allowed to place real trades
+   if (InWeekendGapWindow())
+      FlattenAllPositions(); // force-close ahead of the weekly close instead of holding a position through the gap
+   else
+      CheckTouchAndFire(0, true); // 0 = live/current forming bar, true = allowed to place real trades
    ManageBreakEven();
+}
+
+// True from WeekendFlattenHour on WeekendFlattenDay through the rest of the week (covers Fri evening + Saturday for a Friday setting).
+bool InWeekendGapWindow()
+{
+   if (!AvoidWeekendGap)
+      return false;
+   int dow = DayOfWeek();
+   if (dow == WeekendFlattenDay && Hour() >= WeekendFlattenHour)
+      return true;
+   return dow > WeekendFlattenDay;
+}
+
+void FlattenAllPositions()
+{
+   for (int i = OrdersTotal() - 1; i >= 0; i--)
+   {
+      if (!OrderSelect(i, SELECT_BY_POS, MODE_TRADES))
+         continue;
+      if (OrderMagicNumber() != MagicNumber || OrderSymbol() != Symbol())
+         continue;
+      if (OrderType() != OP_BUY && OrderType() != OP_SELL)
+         continue;
+
+      double closePrice = (OrderType() == OP_BUY) ? Bid : Ask;
+      ResetLastError();
+      bool ok = OrderClose(OrderTicket(), OrderLots(), closePrice, Slippage, clrGray);
+      if (!ok)
+         Print("PB-EMA EA: weekend-gap flatten OrderClose failed, error ", GetLastError(), " ticket=", OrderTicket());
+      else
+         Print("PB-EMA EA: weekend-gap flatten closed ticket=", OrderTicket());
+   }
 }
 
 void ProcessConfirmedBar(int shift)
