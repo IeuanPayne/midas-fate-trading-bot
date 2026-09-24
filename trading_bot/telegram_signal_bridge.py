@@ -17,13 +17,21 @@ Set TELEGRAM_SIGNAL_FILE_DIR to that full path (including the trailing
 "TelegramSignals" segment) - the EA's `SignalFolderName` input (default
 "TelegramSignals") must match the same last path segment.
 
-Setup (in addition to TELEGRAM_API_ID/HASH/PHONE/SESSION_NAME, already used by
-trading_bot/telegram_forwarder.py - this reuses the same Telethon login/session):
+Setup (in addition to TELEGRAM_API_ID/HASH/PHONE, already used by
+trading_bot/telegram_forwarder.py - this reuses the same Telegram login, just a
+separate session file):
     TELEGRAM_SIGNAL_CHAT_ID=<id or @username of the channel you post setups to>
         (falls back to TELEGRAM_DEST_CHAT_ID if unset, since that's usually the
         same channel telegram_forwarder.py already reformats setups into)
     TELEGRAM_SIGNAL_FILE_DIR=<path to the MT4 common Files folder>/TelegramSignals
     TELEGRAM_SIGNAL_SYMBOLS=XAUUSD   # optional, comma-separated allow-list
+    TELEGRAM_SIGNAL_SESSION_NAME=telegram_signal_bridge_session   # optional,
+        defaults to TELEGRAM_SESSION_NAME. Set this explicitly if you plan to
+        run this bridge and telegram_forwarder.py at the same time - Telethon's
+        sqlite session file isn't safe for two processes to hold open at once
+        (you'll see sqlite3.OperationalError from a shared session file), so
+        each concurrently-running process needs its own session file. The
+        first run under a new name asks for your Telegram login code again.
 
 Run: python -m trading_bot.telegram_signal_bridge
 """
@@ -42,9 +50,9 @@ from .config import (
     TELEGRAM_API_ID,
     TELEGRAM_DEST_CHAT_ID,
     TELEGRAM_PHONE,
-    TELEGRAM_SESSION_NAME,
     TELEGRAM_SIGNAL_CHAT_ID,
     TELEGRAM_SIGNAL_FILE_DIR,
+    TELEGRAM_SIGNAL_SESSION_NAME,
     TELEGRAM_SIGNAL_SYMBOLS,
 )
 from .telegram_signal_parser import parse_zone_signal
@@ -89,7 +97,7 @@ def build_client() -> TelegramClient:
         raise ValueError("TELEGRAM_API_ID and TELEGRAM_API_HASH are required to run the Telegram signal bridge")
     if not TELEGRAM_SIGNAL_FILE_DIR:
         raise ValueError("TELEGRAM_SIGNAL_FILE_DIR is required to run the Telegram signal bridge")
-    return TelegramClient(TELEGRAM_SESSION_NAME, TELEGRAM_API_ID, TELEGRAM_API_HASH)
+    return TelegramClient(TELEGRAM_SIGNAL_SESSION_NAME, TELEGRAM_API_ID, TELEGRAM_API_HASH)
 
 
 async def _run() -> None:

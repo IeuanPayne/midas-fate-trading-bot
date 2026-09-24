@@ -149,6 +149,9 @@ TELEGRAM_SESSION_NAME = os.getenv("TELEGRAM_SESSION_NAME", "telegram_user_sessio
 TELEGRAM_SIGNAL_CHAT_ID = os.getenv("TELEGRAM_SIGNAL_CHAT_ID")
 TELEGRAM_SIGNAL_FILE_DIR = os.getenv("TELEGRAM_SIGNAL_FILE_DIR")
 TELEGRAM_SIGNAL_SYMBOLS = _as_csv_list(os.getenv("TELEGRAM_SIGNAL_SYMBOLS"))
+# Separate session file so this can run alongside telegram_forwarder.py without both
+# processes locking the same sqlite session; falls back to the shared session if unset.
+TELEGRAM_SIGNAL_SESSION_NAME = os.getenv("TELEGRAM_SIGNAL_SESSION_NAME") or TELEGRAM_SESSION_NAME
 
 # Alerting settings
 ALERTS_ENABLED = _as_bool(os.getenv("ALERTS_ENABLED", "False"), default=False)
