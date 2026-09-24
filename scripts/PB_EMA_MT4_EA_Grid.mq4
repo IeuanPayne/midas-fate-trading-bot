@@ -336,63 +336,162 @@ bool OrderExistsForMagic(int magic)
    return false;
 }
 
-// Adds one averaging entry, same direction as the 1st entry, once price has moved
-// SecondEntryTriggerPips against the 1st entry's own open price. Only ever one 2nd
-// entry per open 1st-entry position (checked via SecondEntryMagicNumber() below) -
-// note this is a simplification: if a previous cycle's 2nd entry is still open
-// (left running independently per design) when a new 1st-entry cycle begins, the
-// new cycle won't get its own 2nd entry until the old one closes.
+// Tester state is local: optimization passes must not share live terminal globals.
+int testedSecondEntryParent = -1;
+
+string SecondEntryKey(int parentTicket)
+{
+   return "PB2." + AccountServer() + "." + IntegerToString(AccountNumber()) +
+          "." + IntegerToString(parentTicket);
+}
+
+bool SaveSecondEntryClaim(string key, int parentTicket)
+{
+   if (IsTesting())
+   {
+      testedSecondEntryParent = parentTicket;
+      return true;
+   }
+   if (GlobalVariableSet(key, 1.0) == 0)
+   {
+      Print("PB-EMA EA: cannot save 2nd-entry claim, error ", GetLastError());
+      return false;
+   }
+   GlobalVariablesFlush(); // Reserve BEFORE OrderSend, including across a restart.
+   return true;
+}
+
+// Recover trades placed before this fix, or a missing/expired saved claim.
+// Old comments contain no parent ticket; conservatively associate same-direction
+// second entries opened during this parent's lifetime. Requires loaded history.
+bool SecondEntryAlreadyUsed(int parentTicket, datetime parentTime, int parentType)
+{
+   string tag = "pb-ema-2nd-entry:" + IntegerToString(parentTicket) + ";";
+   for (int pool = 0; pool < 2; pool++)
+   {
+      int count = (pool == 0) ? OrdersTotal() : OrdersHistoryTotal();
+      for (int i = 0; i < count; i++)
+      {
+         if (!OrderSelect(i, SELECT_BY_POS, pool == 0 ? MODE_TRADES : MODE_HISTORY))
+            continue;
+         if (OrderSymbol() != Symbol() || OrderMagicNumber() != SecondEntryMagicNumber() ||
+             OrderType() != parentType)
+            continue;
+         string comment = OrderComment();
+         if (StringFind(comment, tag) == 0)
+            return true;
+         // Also covers broker-modified comments; may conservatively skip an entry.
+         if (StringFind(comment, "pb-ema-2nd-entry:") != 0 && OrderOpenTime() >= parentTime)
+            return true;
+      }
+   }
+   return false;
+}
+
+// Called only while holding this parent's terminal-wide lock.
+void ManageSecondEntryForParent(int parentTicket, string key)
+{
+   if (IsTesting())
+   {
+      if (testedSecondEntryParent == parentTicket)
+         return;
+   }
+   else if (GlobalVariableCheck(key) && GlobalVariableGet(key) != 0.0)
+      return;
+
+   if (!OrderSelect(parentTicket, SELECT_BY_TICKET) || OrderCloseTime() != 0)
+      return;
+   int parentType = OrderType();
+   datetime parentTime = OrderOpenTime();
+   if (SecondEntryAlreadyUsed(parentTicket, parentTime, parentType))
+   {
+      SaveSecondEntryClaim(key, parentTicket);
+      return;
+   }
+   // Preserve the existing rule that an older cycle's open second entry blocks
+   // another second entry. Scanning orders changes MT4's selected order.
+   if (OrderExistsForMagic(SecondEntryMagicNumber()))
+      return;
+   if (!OrderSelect(parentTicket, SELECT_BY_TICKET) || OrderCloseTime() != 0)
+      return;
+
+   RefreshRates();
+   double entry = OrderOpenPrice();
+   double adverseMove = (parentType == OP_BUY) ? entry - Bid : Ask - entry;
+   if (adverseMove < SecondEntryTriggerPips * SpecPipSize)
+      return;
+   double sl = OrderStopLoss();
+   double tp = OrderTakeProfit();
+   double lots = CalculateLotSize();
+   if (lots <= 0 || !SaveSecondEntryClaim(key, parentTicket))
+      return;
+
+   double price = (parentType == OP_BUY) ? Ask : Bid;
+   ResetLastError();
+   int ticket = OrderSend(Symbol(), parentType, lots, price, Slippage, sl, tp,
+                          "pb-ema-2nd-entry:" + IntegerToString(parentTicket) + ";",
+                          SecondEntryMagicNumber(), 0, parentType == OP_BUY ? clrLime : clrRed);
+   if (ticket < 0)
+   {
+      int error = GetLastError();
+      // Retry only definite rejections. A timeout/unknown result may have filled;
+      // keep its claim so a later tick/restart cannot submit a duplicate.
+      bool rejected = (error >= 129 && error <= 138) || error == 140 ||
+                      error == 146 || error == 148 || error == 4109 || error == 4112;
+      if (rejected)
+      {
+         if (IsTesting())
+            testedSecondEntryParent = -1;
+         else
+         {
+            GlobalVariableSet(key, 0.0);
+            GlobalVariablesFlush();
+         }
+      }
+      Print("PB-EMA EA: 2nd-entry OrderSend failed, error ", error,
+            " parent=", parentTicket, " automatic retry=", rejected,
+            rejected ? "" : " - claim retained; check broker orders before clearing " + key);
+   }
+   else
+      Print("PB-EMA EA: opened 2nd-entry ticket=", ticket, " parent=", parentTicket,
+            " lots=", lots, " price=", price, " sl=", sl, " tp=", tp);
+}
+
+// One second entry per first-entry ticket, even after that second entry closes.
+// Atomic locking coordinates updated EA copies within ONE MT4 terminal only.
 void ManageSecondEntry()
 {
    if (SecondEntryTriggerPips <= 0)
       return;
-   if (OrderExistsForMagic(SecondEntryMagicNumber()))
-      return;
-
    for (int i = 0; i < OrdersTotal(); i++)
    {
       if (!OrderSelect(i, SELECT_BY_POS, MODE_TRADES))
          continue;
-      if (OrderMagicNumber() != MagicNumber || OrderSymbol() != Symbol())
+      if (OrderMagicNumber() != MagicNumber || OrderSymbol() != Symbol() ||
+          (OrderType() != OP_BUY && OrderType() != OP_SELL))
          continue;
-      if (OrderType() != OP_BUY && OrderType() != OP_SELL)
-         continue;
-
-      double entry = OrderOpenPrice();
-      double markPrice = (OrderType() == OP_BUY) ? Bid : Ask;
-      double adverseMove = (OrderType() == OP_BUY) ? (entry - markPrice) : (markPrice - entry);
-      if (adverseMove < SecondEntryTriggerPips * SpecPipSize)
-         continue;
-
-      // Share the exact same SL/TP PRICE as the 1st entry (not the same pip distance) -
-      // since the 2nd entry opens further away, this naturally works out to a tighter
-      // effective SL and a wider effective TP measured from its own open price.
-      OpenSecondEntry(OrderType() == OP_BUY ? "buy" : "sell", OrderStopLoss(), OrderTakeProfit());
-      return; // only one 1st-entry position can ever be open at a time
-   }
-}
-
-void OpenSecondEntry(string side, double firstEntrySl, double firstEntryTp)
-{
-   double lots = CalculateLotSize();
-   if (lots <= 0)
-   {
-      Print("PB-EMA EA: skip 2nd-entry ", side, " - computed lot size is 0");
+      int parentTicket = OrderTicket();
+      string key = SecondEntryKey(parentTicket);
+      string lockKey = key + ".lock";
+      if (!IsTesting())
+      {
+         // Temp creation does not overwrite an existing lock. Never use a
+         // check-then-GlobalVariableSet(0) sequence: that races on initialization.
+         // No timed lock stealing: OrderSend may still be pending. If an EA is
+         // forcibly stopped holding the lock, restart the terminal to release it.
+         if (StringLen(lockKey) > 63 || !GlobalVariableTemp(lockKey))
+         {
+            Print("PB-EMA EA: cannot initialize 2nd-entry lock for parent=", parentTicket);
+            return;
+         }
+         if (!GlobalVariableSetOnCondition(lockKey, 1.0, 0.0))
+            return;
+      }
+      ManageSecondEntryForParent(parentTicket, key);
+      if (!IsTesting())
+         GlobalVariableSetOnCondition(lockKey, 0.0, 1.0);
       return;
    }
-
-   int    orderType = (side == "buy") ? OP_BUY : OP_SELL;
-   double price      = (side == "buy") ? Ask : Bid;
-   double sl = firstEntrySl;
-   double tp = firstEntryTp;
-
-   ResetLastError();
-   int ticket = OrderSend(Symbol(), orderType, lots, price, Slippage, sl, tp,
-                          "pb-ema-2nd-entry", SecondEntryMagicNumber(), 0, side == "buy" ? clrLime : clrRed);
-   if (ticket < 0)
-      Print("PB-EMA EA: 2nd-entry OrderSend failed, error ", GetLastError(), " side=", side, " lots=", lots, " price=", price);
-   else
-      Print("PB-EMA EA: opened 2nd-entry ", side, " ticket=", ticket, " lots=", lots, " price=", price, " sl=", sl, " tp=", tp);
 }
 
 // Moves SL to entry +/- BreakEvenOffsetPips once price has moved far enough in favor,
