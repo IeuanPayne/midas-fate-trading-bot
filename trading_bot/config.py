@@ -147,7 +147,10 @@ TELEGRAM_SESSION_NAME = os.getenv("TELEGRAM_SESSION_NAME", "telegram_user_sessio
 
 # Telegram -> MT4 zone-entry signal bridge (trading_bot/telegram_signal_bridge.py)
 TELEGRAM_SIGNAL_CHAT_ID = os.getenv("TELEGRAM_SIGNAL_CHAT_ID")
-TELEGRAM_SIGNAL_FILE_DIR = os.getenv("TELEGRAM_SIGNAL_FILE_DIR")
+# expandvars so Windows-style %APPDATA% (and $HOME/~ on macOS/Linux) in .env resolve to a real path -
+# python-dotenv/os.getenv never expand these on their own.
+_raw_signal_file_dir = os.getenv("TELEGRAM_SIGNAL_FILE_DIR")
+TELEGRAM_SIGNAL_FILE_DIR = os.path.expanduser(os.path.expandvars(_raw_signal_file_dir)) if _raw_signal_file_dir else None
 TELEGRAM_SIGNAL_SYMBOLS = _as_csv_list(os.getenv("TELEGRAM_SIGNAL_SYMBOLS"))
 # Separate session file so this can run alongside telegram_forwarder.py without both
 # processes locking the same sqlite session; falls back to the shared session if unset.

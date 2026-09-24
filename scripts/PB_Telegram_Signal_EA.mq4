@@ -85,7 +85,7 @@ void ScanPendingFolder()
 {
    string filter = SignalFolderName + "\\pending\\*.txt";
    string fileName;
-   int handle = FileFindFirst(filter, fileName, FILE_COMMON);
+   long handle = FileFindFirst(filter, fileName, FILE_COMMON);
    if (handle == INVALID_HANDLE)
       return;
 
