@@ -475,14 +475,29 @@ void ManageSecondEntry()
       string lockKey = key + ".lock";
       if (!IsTesting())
       {
-         // Temp creation does not overwrite an existing lock. Never use a
-         // check-then-GlobalVariableSet(0) sequence: that races on initialization.
+         // Reuse existing locks: GlobalVariableTemp can return false when the
+         // variable already exists. Another chart may also create it between
+         // our existence check and creation attempt. Never reset an existing
+         // lock to zero: that would let two charts send at once.
          // No timed lock stealing: OrderSend may still be pending. If an EA is
          // forcibly stopped holding the lock, restart the terminal to release it.
-         if (StringLen(lockKey) > 63 || !GlobalVariableTemp(lockKey))
+         if (StringLen(lockKey) > 63)
          {
-            Print("PB-EMA EA: cannot initialize 2nd-entry lock for parent=", parentTicket);
+            Print("PB-EMA EA: 2nd-entry lock name exceeds 63 characters, parent=",
+                  parentTicket, " key=", lockKey);
             return;
+         }
+         if (!GlobalVariableCheck(lockKey))
+         {
+            ResetLastError();
+            bool created = GlobalVariableTemp(lockKey);
+            int createError = GetLastError();
+            if (!created && !GlobalVariableCheck(lockKey))
+            {
+               Print("PB-EMA EA: cannot initialize 2nd-entry lock, error ", createError,
+                     " parent=", parentTicket, " key=", lockKey);
+               return;
+            }
          }
          if (!GlobalVariableSetOnCondition(lockKey, 1.0, 0.0))
             return;
