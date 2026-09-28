@@ -4,6 +4,7 @@ import ipaddress
 import json
 import multiprocessing
 import queue
+import re
 import sys
 import threading
 import time
@@ -461,6 +462,39 @@ def _normalize_timeframe_value(raw: str) -> str:
     return value
 
 
+def _finalize_alert_signal(
+    *,
+    symbol: str,
+    timeframe: str,
+    side: str,
+    strategy_id: str,
+    timestamp: str,
+    signal_price: str,
+    signal_id: str,
+    allowed_symbols: list[str] | None,
+    allowed_timeframes: list[str] | None,
+) -> dict[str, str]:
+    if allowed_symbols:
+        whitelist = {item.upper() for item in allowed_symbols}
+        if symbol not in whitelist:
+            raise ValueError(f"symbol {symbol} is not allowed")
+
+    if allowed_timeframes:
+        tf_whitelist = {item.lower() for item in allowed_timeframes}
+        if timeframe not in tf_whitelist:
+            raise ValueError(f"timeframe {timeframe} is not allowed")
+
+    return {
+        "signal_id": signal_id,
+        "strategy_id": strategy_id,
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "side": side,
+        "timestamp": timestamp,
+        "signal_price": signal_price,
+    }
+
+
 def validate_and_normalize_alert(
     payload: dict[str, Any],
     secret: str,
@@ -486,29 +520,81 @@ def validate_and_normalize_alert(
     timestamp = str(payload.get("timestamp") or payload.get("time") or _utc_now_iso()).strip() or _utc_now_iso()
     signal_price = str(payload.get("price") or "").strip()
 
-    if allowed_symbols:
-        whitelist = {item.upper() for item in allowed_symbols}
-        if symbol not in whitelist:
-            raise ValueError(f"symbol {symbol} is not allowed")
-
-    if allowed_timeframes:
-        tf_whitelist = {item.lower() for item in allowed_timeframes}
-        if timeframe not in tf_whitelist:
-            raise ValueError(f"timeframe {timeframe} is not allowed")
-
     signal_id = str(payload.get("signal_id") or "").strip()
     if not signal_id:
         signal_id = f"{strategy_id}:{symbol}:{timeframe}:{side}:{timestamp}"
 
+    return _finalize_alert_signal(
+        symbol=symbol,
+        timeframe=timeframe,
+        side=side,
+        strategy_id=strategy_id,
+        timestamp=timestamp,
+        signal_price=signal_price,
+        signal_id=signal_id,
+        allowed_symbols=allowed_symbols,
+        allowed_timeframes=allowed_timeframes,
+    )
+
+
+# Matches the plain-text alerts sent by the "LDC" TradingView indicator, e.g.:
+#   "LDC Open Long \u25b2 | XAUUSD@4131.460 | (5)"
+#   "LDC Open Short \u25bc | XAUUSD@4134.990 | (5)"
+# The trailing "(N)" is the chart timeframe in minutes (TradingView's {{interval}} value).
+_LDC_ALERT_RE = re.compile(
+    r"^LDC\s+Open\s+(?P<side>Long|Short)\b[^|]*\|\s*(?P<symbol>[A-Za-z0-9._]+)@(?P<price>\d+(?:\.\d+)?)\s*\|\s*\((?P<timeframe>\d+)\)\s*$",
+    re.IGNORECASE,
+)
+
+
+def parse_ldc_alert_text(text: str) -> dict[str, str] | None:
+    """Parse a plain-text "LDC" indicator alert into raw symbol/side/price/timeframe fields."""
+    match = _LDC_ALERT_RE.match(text.strip())
+    if not match:
+        return None
     return {
-        "signal_id": signal_id,
-        "strategy_id": strategy_id,
-        "symbol": symbol,
-        "timeframe": timeframe,
-        "side": side,
-        "timestamp": timestamp,
-        "signal_price": signal_price,
+        "symbol": match.group("symbol").upper(),
+        "side": "buy" if match.group("side").lower() == "long" else "sell",
+        "price": match.group("price"),
+        "timeframe": match.group("timeframe"),
     }
+
+
+def validate_and_normalize_text_alert(
+    text: str,
+    allowed_symbols: list[str] | None = None,
+    allowed_timeframes: list[str] | None = None,
+) -> dict[str, str]:
+    """Validate/normalize a plain-text (non-JSON) alert body, e.g. from the "LDC" indicator.
+
+    These alerts carry no shared secret, so callers must rely on an unguessable
+    webhook path and/or source-IP allowlisting for authentication.
+    """
+    parsed = parse_ldc_alert_text(text)
+    if parsed is None:
+        raise ValueError("unrecognized alert text format")
+
+    symbol = parsed["symbol"]
+    timeframe = _normalize_timeframe_value(parsed["timeframe"])
+    side = _normalize_side(parsed["side"])
+    signal_price = parsed["price"]
+    # Truncated to whole seconds so genuine duplicate deliveries within the same
+    # second dedupe via signal_id (plain-text alerts carry no TradingView timestamp).
+    timestamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    strategy_id = "ldc"
+    signal_id = f"{strategy_id}:{symbol}:{timeframe}:{side}:{timestamp}"
+
+    return _finalize_alert_signal(
+        symbol=symbol,
+        timeframe=timeframe,
+        side=side,
+        strategy_id=strategy_id,
+        timestamp=timestamp,
+        signal_price=signal_price,
+        signal_id=signal_id,
+        allowed_symbols=allowed_symbols,
+        allowed_timeframes=allowed_timeframes,
+    )
 
 
 def process_tradingview_signal(
@@ -1442,16 +1528,26 @@ def start_tradingview_webhook_server(
                     self._send_json(400, {"error": "empty_body"})
                     return
                 body = self.rfile.read(content_length)
-                payload = json.loads(body.decode("utf-8"))
-                if not isinstance(payload, dict):
-                    raise ValueError("JSON payload must be an object")
+                body_text = body.decode("utf-8", errors="replace")
+                try:
+                    payload: Any = json.loads(body_text)
+                except ValueError:
+                    payload = None
 
-                signal = validate_and_normalize_alert(
-                    payload,
-                    secret=secret,
-                    allowed_symbols=allowed_symbols,
-                    allowed_timeframes=allowed_timeframes,
-                )
+                if isinstance(payload, dict):
+                    signal = validate_and_normalize_alert(
+                        payload,
+                        secret=secret,
+                        allowed_symbols=allowed_symbols,
+                        allowed_timeframes=allowed_timeframes,
+                    )
+                else:
+                    # Not a JSON object: fall back to plain-text alerts (e.g. the "LDC" indicator).
+                    signal = validate_and_normalize_text_alert(
+                        body_text,
+                        allowed_symbols=allowed_symbols,
+                        allowed_timeframes=allowed_timeframes,
+                    )
 
                 if worker_queue is not None:
                     try:

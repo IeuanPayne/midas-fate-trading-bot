@@ -1,0 +1,1 @@
+INVALID FOR ANNUAL COMPARISON: actual test 2026.09.18–2026.09.25, requested 2025.09.27–2026.09.27. One trade. Retained for diagnosis only.

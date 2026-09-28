@@ -1,0 +1,5 @@
+{
+  "policy": "last stored record wins for duplicate timestamp; sorted ascending",
+  "duplicate_count": 0,
+  "duplicates": []
+}

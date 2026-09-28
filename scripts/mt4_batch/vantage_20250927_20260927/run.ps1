@@ -1,0 +1,47 @@
+param(
+    [Parameter(Mandatory=$true)][string]$Terminal,
+    [ValidateRange(1,117)][int]$Limit = 1,
+    [ValidateRange(0,116)][int]$StartIndex = 0,
+    [ValidateRange(1,1440)][int]$TimeoutMinutes = 60
+)
+$ErrorActionPreference = 'Stop'
+$Terminal = (Resolve-Path $Terminal).Path
+$Root = Split-Path $Terminal
+$Jobs = @(Import-Csv (Join-Path $PSScriptRoot 'manifest.csv'))
+if (Get-Process terminal -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Terminal }) {
+    throw 'Close the dedicated test terminal first. Do not use the live trading installation.'
+}
+if (-not (Test-Path (Join-Path $Root 'BATCH_TEST_ONLY.txt'))) {
+    throw 'Use a dedicated portable test installation; follow README.md and create BATCH_TEST_ONLY.txt there.'
+}
+foreach ($Job in $Jobs) {
+    if ($Job.spread_points -notmatch '^[1-9][0-9]*$') { throw 'Draft batch: configure broker spreads and regenerate first.' }
+    if (-not (Test-Path (Join-Path $Root ('MQL4\Experts\' + $Job.ea + '.ex4')))) { throw ('Compile EA first: ' + $Job.ea) }
+}
+New-Item -ItemType Directory -Force (Join-Path $Root 'batch_reports') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $Root 'tester') | Out-Null
+foreach ($Job in ($Jobs | Select-Object -Skip $StartIndex -First $Limit)) {
+    $Name = $Job.name
+    $Report = Join-Path $Root ('batch_reports\' + $Name + '.htm')
+    if (Test-Path $Report) { throw "Report already exists: $Report. Use a fresh test installation/batch or resume at the next index." }
+    Copy-Item (Join-Path $PSScriptRoot "presets\$Name.set") (Join-Path $Root "tester\$Name.set")
+    $Config = Join-Path $PSScriptRoot "configs\$Name.ini"
+    Write-Host "Testing $Name"
+    $Process = Start-Process -FilePath $Terminal -ArgumentList @('/portable', ('"' + $Config + '"')) -WorkingDirectory $Root -PassThru
+    if (-not $Process.WaitForExit($TimeoutMinutes * 60000)) {
+        throw "Timed out: $Name. Terminal left running for inspection; batch stopped."
+    }
+    if (-not (Test-Path $Report)) { throw "No report: $Name. Inspect tester logs before continuing." }
+    $Text = Get-Content $Report -Raw
+    if ($Text -notmatch 'Total net profit' -or $Text -notmatch [regex]::Escape($Job.symbol)) {
+        throw "Unexpected report: $Name. Set MT4 to English and inspect the tester log."
+    }
+    Copy-Item $Report (Join-Path $PSScriptRoot "reports\$Name.htm")
+    $Graph = [IO.Path]::ChangeExtension($Report, '.gif')
+    if (Test-Path $Graph) { Copy-Item $Graph (Join-Path $PSScriptRoot "reports\$Name.gif") }
+    if (Test-Path (Join-Path $Root 'tester\logs')) {
+        Copy-Item (Join-Path $Root 'tester\logs') (Join-Path $PSScriptRoot "reports\${Name}_logs") -Recurse
+    }
+    [pscustomobject]@{name=$Name;finished_utc=[DateTime]::UtcNow.ToString('o');status='report_created_review_required'} |
+        Export-Csv (Join-Path $PSScriptRoot 'completed.csv') -Append -NoTypeInformation
+}

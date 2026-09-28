@@ -29,9 +29,11 @@ from trading_bot.tradingview_webhook import (
     _reconcile_tracked_positions_from_mt5,
     _run_position_management_pass,
     _should_suppress_probe_log,
+    parse_ldc_alert_text,
     process_tradingview_signal,
     start_tradingview_webhook_server,
     validate_and_normalize_alert,
+    validate_and_normalize_text_alert,
 )
 
 
@@ -178,6 +180,48 @@ def test_validate_and_normalize_alert_rejects_bad_secret():
         assert False, "expected validation failure"
     except ValueError as exc:
         assert "invalid secret" in str(exc)
+
+
+def test_parse_ldc_alert_text_long_and_short():
+    long_parsed = parse_ldc_alert_text("LDC Open Long \u25b2 | XAUUSD@4131.460 | (5)")
+    assert long_parsed == {"symbol": "XAUUSD", "side": "buy", "price": "4131.460", "timeframe": "5"}
+
+    short_parsed = parse_ldc_alert_text("LDC Open Short \u25bc | XAUUSD@4134.990 | (5)")
+    assert short_parsed == {"symbol": "XAUUSD", "side": "sell", "price": "4134.990", "timeframe": "5"}
+
+
+def test_parse_ldc_alert_text_returns_none_for_unrecognized_text():
+    assert parse_ldc_alert_text("not an ldc alert") is None
+
+
+def test_validate_and_normalize_text_alert_builds_signal():
+    signal = validate_and_normalize_text_alert("LDC Open Long \u25b2 | XAUUSD@4131.460 | (5)")
+
+    assert signal["symbol"] == "XAUUSD"
+    assert signal["side"] == "BUY"
+    assert signal["timeframe"] == "5m"
+    assert signal["signal_price"] == "4131.460"
+    assert signal["strategy_id"] == "ldc"
+    assert signal["signal_id"]
+
+
+def test_validate_and_normalize_text_alert_rejects_unrecognized_text():
+    try:
+        validate_and_normalize_text_alert("garbage")
+        assert False, "expected validation failure"
+    except ValueError as exc:
+        assert "unrecognized alert text format" in str(exc)
+
+
+def test_validate_and_normalize_text_alert_applies_allowlists():
+    try:
+        validate_and_normalize_text_alert(
+            "LDC Open Long \u25b2 | XAUUSD@4131.460 | (5)",
+            allowed_symbols=["EURUSD"],
+        )
+        assert False, "expected allowlist validation"
+    except ValueError as exc:
+        assert "not allowed" in str(exc)
 
 
 def test_process_tradingview_signal_dedupes(tmp_path):
@@ -1172,6 +1216,26 @@ def test_start_webhook_server_handles_http_paths_and_post_outcomes(monkeypatch, 
     conn.request("POST", "/tradingview/webhook", body=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"})
     resp = conn.getresponse()
     assert resp.status == 200
+    resp.read()
+
+    conn.request(
+        "POST",
+        "/tradingview/webhook",
+        body="LDC Open Long \u25b2 | EURAUD@1.10500 | (5)".encode("utf-8"),
+        headers={"Content-Type": "text/plain"},
+    )
+    resp = conn.getresponse()
+    assert resp.status == 200
+    resp.read()
+
+    conn.request(
+        "POST",
+        "/tradingview/webhook",
+        body=b"not a recognized alert",
+        headers={"Content-Type": "text/plain"},
+    )
+    resp = conn.getresponse()
+    assert resp.status == 400
     resp.read()
     conn.close()
 

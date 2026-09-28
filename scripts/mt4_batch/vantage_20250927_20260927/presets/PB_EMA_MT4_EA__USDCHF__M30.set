@@ -1,0 +1,17 @@
+AnchorEmaLen=200
+SpecMinConfirmPips=50.0
+BiasChangeMinPips=0.0
+SpecPipSize=0.0001
+SpecEntryOnTouch=true
+SpecRetestExpiryBars=0
+AlertCooldownMinutes=30
+MagicNumber=20260917
+LotPer1000Balance=0.02
+FixedLot=0.30
+StopLossPips=80.0
+TakeProfitPips=80.0
+BreakEvenTriggerPips=50.0
+BreakEvenOffsetPips=4.0
+Slippage=5
+DebugLog=false
+HistoryBarsToScan=5000

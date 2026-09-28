@@ -181,6 +181,21 @@ Expected JSON:
 
 Accepted `side` values: `buy`, `sell`, `long`, `short`.
 
+### Plain-text alerts ("LDC" indicator)
+
+If the webhook body isn't valid JSON, it's parsed as a plain-text "LDC" indicator alert instead:
+
+```
+LDC Open Long ▲ | XAUUSD@4131.460 | (5)
+LDC Open Short ▼ | XAUUSD@4134.990 | (5)
+```
+
+`(5)` is the chart timeframe in minutes. These alerts carry no shared secret, so
+authentication relies on an unguessable `TV_WEBHOOK_PATH` and/or
+`TV_ALLOWED_SOURCE_IPS`. There's no explicit close message — open
+positions are managed and exited via SL/TP (and the background management
+loop), same as JSON-driven signals.
+
 ## Webhook Behavior
 
 - De-duplicates alerts by `signal_id` (or deterministic fallback key).
