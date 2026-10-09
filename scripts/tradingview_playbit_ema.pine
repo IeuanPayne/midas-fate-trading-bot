@@ -43,9 +43,6 @@ ema5 = ta.ema(close, ema5Len)
 anchorHigh = ta.ema(high, anchorEmaLen)
 anchorClose = ta.ema(close, anchorEmaLen)
 
-// Declared early so it can drive the anchor band color below; updated later by the Spec v2 state machine.
-var string specLastOuterState = "IN_CHANNEL"
-
 // Channel boundaries
 chTop = math.max(ema1, math.max(ema2, math.max(ema3, math.max(ema4, ema5))))
 chBot = math.min(ema1, math.min(ema2, math.min(ema3, math.min(ema4, ema5))))
@@ -67,8 +64,7 @@ else if touchEmaSource == "Anchor High"
 bullStack = ema1 > ema2 and ema2 > ema3 and ema3 > ema4 and ema4 > ema5
 bearStack = ema1 < ema2 and ema2 < ema3 and ema3 < ema4 and ema4 < ema5
 anchorSlopeUp = anchorClose >= nz(anchorClose[1], anchorClose)
-// In Spec v2 mode the band color tracks the actual armed bias (ABOVE/BELOW) instead of the generic color mode.
-anchorBull = signalMode == "200 Channel Retest (Spec v2)" ? (specLastOuterState == "ABOVE" ? true : specLastOuterState == "BELOW" ? false : close >= anchorClose) : (anchorColorMode == "Fixed" ? true : anchorColorMode == "Slope" ? anchorSlopeUp : close >= anchorClose)
+anchorBull = anchorColorMode == "Fixed" ? true : anchorColorMode == "Slope" ? anchorSlopeUp : close >= anchorClose
 activeAnchorHighColor = anchorBull ? anchorHighColor : anchorBearHighColor
 activeAnchorCloseColor = anchorBull ? anchorCloseColor : anchorBearCloseColor
 anchorBandTop = math.max(anchorHigh, anchorClose)
@@ -79,6 +75,7 @@ var string trend = "NONE"
 var string entryState = "IDLE"
 var string channelRetestBias = "NONE"
 var bool channelRetestArmed = false
+var string specLastOuterState = "IN_CHANNEL"
 var string specArmedRetest = "NONE"
 var int specBarsSinceArm = 0
 var float specTop = na
