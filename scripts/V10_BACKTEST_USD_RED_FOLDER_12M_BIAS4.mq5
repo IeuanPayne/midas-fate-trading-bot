@@ -705,7 +705,7 @@ bool GetNextWeeklyCloseTime(datetime now,datetime &closeTime)
    datetime toSec=0;
    if(fridayDate<=0 || !GetLastSessionEndSeconds(FRIDAY,toSec))
       return false;
-   closeTime=fridayDate+(long)toSec;
+   closeTime=(datetime)(fridayDate+toSec);
    return true;
 }
 
@@ -722,13 +722,13 @@ bool GetPrevWeeklyOpenTime(datetime now,datetime &openTime)
    datetime fromSec=0;
    if(GetFirstSessionStartSeconds(SUNDAY,fromSec))
    {
-      datetime cand=sunDate+(long)fromSec;
+      datetime cand=(datetime)(sunDate+fromSec);
       if(cand<=now) { openTime=cand; return true; }
    }
 
    if(GetFirstSessionStartSeconds(MONDAY,fromSec))
    {
-      datetime cand=monDate+(long)fromSec;
+      datetime cand=(datetime)(monDate+fromSec);
       if(cand<=now) { openTime=cand; return true; }
    }
 
