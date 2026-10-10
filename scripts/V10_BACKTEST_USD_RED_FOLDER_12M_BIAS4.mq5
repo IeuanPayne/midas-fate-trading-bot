@@ -1644,6 +1644,60 @@ bool SetupHasAnyFilled(int idx)
    return false;
 }
 
+bool SetupHasPendingScaleOrders(int idx)
+{
+   if(idx<0 || idx>=ArraySize(setups))
+      return false;
+
+   for(int leg=2;leg<=6;leg++)
+   {
+      if(setups[idx].everFilled[leg-1])
+         continue;
+
+      ulong ot=0;
+      if(FindPendingOrderByComment(EntryComment(setups[idx].id,leg),ot))
+         return true;
+   }
+   return false;
+}
+
+// A setup with no open legs and no remaining pending scale orders is
+// permanently finished (closed via TP ladder, hard-SL switch, or basket
+// recovery). Dropping it here frees its slot so InpMaxSetups caps only the
+// CONCURRENT setup count instead of growing forever for the EA's lifetime.
+void PruneFinishedSetups()
+{
+   int n=ArraySize(setups);
+   int write=0;
+   int pruned=0;
+
+   for(int read=0;read<n;read++)
+   {
+      bool finished=setups[read].used &&
+                    !SetupHasAnyOpen(read) &&
+                    !SetupHasPendingScaleOrders(read);
+
+      if(finished)
+      {
+         pruned++;
+         continue;
+      }
+
+      if(write!=read)
+         setups[write]=setups[read];
+      write++;
+   }
+
+   if(write!=n)
+      ArrayResize(setups,write);
+
+   if(pruned>0)
+   {
+      g_debugLastAction="PRUNED "+IntegerToString(pruned)+" finished setup(s), live="+IntegerToString(write);
+      Log(g_debugLastAction);
+   }
+}
+
 //====================================================================
 // BIAS SWITCH / BLOCKER / RELOAD
 //====================================================================
@@ -2884,6 +2938,9 @@ void MainCycle()
 
    // A new pending P1 can fill immediately after the bar logic.
    RegisterPendingP1FillIfNeeded();
+
+   // Free slots held by setups that are fully closed and no longer managed.
+   PruneFinishedSetups();
 
    UpdateStateDebug();
 }
