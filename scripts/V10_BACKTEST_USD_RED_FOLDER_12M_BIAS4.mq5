@@ -777,12 +777,10 @@ int FindSetupIndex(int sid)
 
 int CreateSetup(int sid,int dir,double anchor,double lot)
 {
-   if(ArraySize(setups)>=InpMaxSetups)
-   {
-      Log("Maximum number of stored setups reached.");
-      return -1;
-   }
-
+   // A fill means real money is already at risk: registration must never be
+   // refused here. InpMaxSetups instead gates NEW entries in ArmNewP1()
+   // before any order is placed; PruneFinishedSetups() keeps this array
+   // bounded to the concurrent setup count.
    int n=ArraySize(setups);
    ArrayResize(setups,n+1);
 
@@ -1363,6 +1361,15 @@ void ArmNewP1(int dir)
    if(g_pendingP1)
       return;
 
+   // Enforce the concurrent-setup cap BEFORE any order/risk is placed, not
+   // after a fill. Refusing registration of an already-filled position would
+   // leave it naked with no SL/TP.
+   if(ArraySize(setups)>=InpMaxSetups)
+   {
+      Print("[PBEMA] Setup capacity reached (",InpMaxSetups,"); new P1 arming blocked until a concurrent setup closes.");
+      return;
+   }
+
    datetime bar=iTime(_Symbol,InpTimeframe,0);
    if(bar==g_lastArmBar)
       return;
@@ -1425,17 +1432,27 @@ void RegisterPendingP1FillIfNeeded()
 
    if(FindOpenPositionByComment(c,pt,pid,ep,vol))
    {
-      if(FindSetupIndex(g_pendingSetupID)<0)
+      int idx=FindSetupIndex(g_pendingSetupID);
+      if(idx<0)
+         idx=CreateSetup(g_pendingSetupID,g_pendingDir,ep,g_pendingLot);
+
+      if(idx>=0)
       {
-         int idx=CreateSetup(g_pendingSetupID,g_pendingDir,ep,g_pendingLot);
-         if(idx>=0)
-         {
-            setups[idx].wasOpen[0]=true;
-            setups[idx].positionTicket[0]=pt;
-            setups[idx].positionIdentifier[0]=pid;
-            setups[idx].entryPrice[0]=ep;
-            PlaceScaleOrders(idx);
-         }
+         setups[idx].wasOpen[0]=true;
+         setups[idx].positionTicket[0]=pt;
+         setups[idx].positionIdentifier[0]=pid;
+         setups[idx].entryPrice[0]=ep;
+         PlaceScaleOrders(idx);
+      }
+      else
+      {
+         // A real fill must never be left untracked/unprotected. If setup
+         // registration itself somehow still failed, apply an emergency SL
+         // directly to the raw ticket as a last resort.
+         double emergencySL=NormalizePrice(ep - g_pendingDir*InpHardSLDistance);
+         ModifyPosition(pt,emergencySL,0.0);
+         Print("[PBEMA] CRITICAL: setup registration failed for ",c,
+               " ticket=",(int)pt," - applied emergency SL ",DoubleToString(emergencySL,_Digits));
       }
 
       ClearPendingP1(false);
@@ -2924,6 +2941,12 @@ void MainCycle()
    ManageActiveSetupsForNews();
 
    ManagePositions();
+
+   // Independent safety nets: catch any position left with a missing SL/TP,
+   // whether or not it is still tracked in setups[].
+   PassiveRepairKnownPositionExits();
+   HourlyZeroExitSafetyScan();
+
    MaintainScaleOrders();
 
    HandleNewM15Bar();
