@@ -39,7 +39,7 @@ input int      InpSwitchMinFill          = 4;
 // PERSISTENT BIAS RULE: PB alone never flips/releases bias; explicit switch events only.
 
 // Money management
-input double   InpEquityPerLotStepEUR    = 500.0;
+input double   InpBalancePerLotStepEUR   = 2000.0;
 input double   InpLotPerStep             = 0.01;
 input double   InpMinimumLot             = 0.01;
 
@@ -47,7 +47,7 @@ input double   InpMinimumLot             = 0.01;
 input int      InpCooldownMinutes        = 60;
 
 // News filter
-input bool     InpUseNewsFilter          = true;
+input bool     InpUseNewsFilter          = false;
 input int      InpNewsWindowMinutes      = 90;
 input bool     InpCloseBasketAtBEInNews  = true;
 input double   InpNewsBasketBEProfit     = 0.0; // account-currency floating P/L threshold
@@ -333,8 +333,8 @@ double NormalizeVolume(double lots)
 
 double CalcLots()
 {
-   double eq=AccountInfoDouble(ACCOUNT_EQUITY);
-   double blocks=MathFloor(eq/InpEquityPerLotStepEUR);
+   double bal=AccountInfoDouble(ACCOUNT_BALANCE);
+   double blocks=MathFloor(bal/InpBalancePerLotStepEUR);
    double lots=blocks*InpLotPerStep;
    return NormalizeVolume(MathMax(lots,InpMinimumLot));
 }
@@ -534,6 +534,10 @@ int LoadDynamicUSDHighImpactNews()
       if(!CalendarEventById(values[i].event_id,ev))
          continue;
       if(ev.importance!=CALENDAR_IMPORTANCE_HIGH)
+         continue;
+      // Restrict to red-folder Tier 1 releases; MT5 tags many more events HIGH
+      // than ForexFactory treats as red-folder.
+      if(!IsTier1USDEvent(ev))
          continue;
 
       // CalendarValueHistory time is trade-server time.
