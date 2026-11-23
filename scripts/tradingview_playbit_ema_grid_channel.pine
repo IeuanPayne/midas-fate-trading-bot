@@ -1,0 +1,42 @@
+// This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// Port of scripts/PB_EMA_MT4_Grid_Channel.mq4 - channel/bias/confirmation levels only.
+// NOTE: the MT4 indicator's trade-entry arrows and second-entry trigger lines read live
+// broker order history (OrdersTotal/OrderSelect/OrderMagicNumber). Pine has no equivalent
+// API for broker/account state, so that part cannot be ported - this script is the
+// price-derived channel/guide-line half only. Match inputs and chart timeframe to the EA.
+
+//@version=5
+indicator("PB-EMA Grid Channel", shorttitle="PB-EMA Grid Ch", overlay=true)
+
+anchorEmaLen          = input.int(200, "Anchor EMA Length", minval=1)
+specMinConfirmPipsLong  = input.float(50.0, "Confirm Distance Long (pips)", minval=0, group="Confirmation Levels")
+specMinConfirmPipsShort = input.float(50.0, "Confirm Distance Short (pips)", minval=0, group="Confirmation Levels")
+biasChangeMinPipsLong   = input.float(40.0, "Bias Change Distance Long (pips)", minval=0, group="Bias Levels")
+biasChangeMinPipsShort  = input.float(40.0, "Bias Change Distance Short (pips)", minval=0, group="Bias Levels")
+specPipSize           = input.float(0.1, "Pip Size", minval=0.0000001)
+
+showBiasLevels         = input.bool(true, "Show Bias Levels", group="Bias Levels")
+showConfirmationLevels = input.bool(false, "Show Confirmation Levels", group="Confirmation Levels")
+
+channelHighColor  = input.color(color.new(color.blue, 0), "Channel High Color")
+channelCloseColor = input.color(color.new(color.orange, 0), "Channel Close Color")
+bullGuideColor    = input.color(color.new(color.lime, 0), "Bull Guide Color")
+bearGuideColor    = input.color(color.new(color.red, 0), "Bear Guide Color")
+
+// Same EMA sources/shift as the EA: high-based and close-based 200 EMA define the channel.
+anchorHigh  = ta.ema(high, anchorEmaLen)
+anchorClose = ta.ema(close, anchorEmaLen)
+chTop = math.max(anchorHigh, anchorClose)
+chBot = math.min(anchorHigh, anchorClose)
+
+bullBias    = chTop + biasChangeMinPipsLong * specPipSize
+bearBias    = chBot - biasChangeMinPipsShort * specPipSize
+bullConfirm = chTop + specMinConfirmPipsLong * specPipSize
+bearConfirm = chBot - specMinConfirmPipsShort * specPipSize
+
+plot(anchorHigh, title="Anchor High EMA", color=channelHighColor, linewidth=2)
+plot(anchorClose, title="Anchor Close EMA", color=channelCloseColor, linewidth=2)
+plot(showBiasLevels ? bullBias : na, title="Bull bias: close ABOVE", color=bullGuideColor, style=plot.style_line, linewidth=1)
+plot(showBiasLevels ? bearBias : na, title="Bear bias: close BELOW", color=bearGuideColor, style=plot.style_line, linewidth=1)
+plot(showConfirmationLevels ? bullConfirm : na, title="Bull confirmation: high AT/ABOVE", color=bullGuideColor, style=plot.style_circles, linewidth=1)
+plot(showConfirmationLevels ? bearConfirm : na, title="Bear confirmation: low AT/BELOW", color=bearGuideColor, style=plot.style_circles, linewidth=1)

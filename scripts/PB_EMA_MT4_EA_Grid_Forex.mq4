@@ -18,7 +18,7 @@ input double StopLossPips         = 80.0;
 input double TakeProfitPips       = 110.0;
 input double BreakEvenTriggerPips = 50.0;  // favorable move required before the 1st entry's SL moves to break-even
 input double BreakEvenOffsetPips  = 4.0;   // SL is set this far beyond entry once triggered (also the trailing-stop floor, shared by both entries)
-input bool   UseTrailingStop      = true;  // false = single-stage break-even only, never moves again (shared by both entries)
+input bool   UseTrailingStop      = false;  // false = single-stage break-even only, never moves again (shared by both entries)
 input double TrailingStopPips     = 15.0;  // once triggered, SL trails this far behind the current price (shared by both entries)
 
 input double SecondEntryTriggerPips     = 50.0;  // adverse move from the 1st entry's own open price that triggers adding the 2nd entry
@@ -26,10 +26,13 @@ input double SecondEntryTrailTriggerPips = 90.0; // favorable move (from the 2nd
 
 input int    Slippage             = 5;
 input bool   DebugLog             = false; // prints specArmedRetest/specTop/specBot after every confirmed bar
+input bool   SignalDiagnostics    = false; // logs entry gates and live retest comparisons once per bar/state change
 input int    HistoryBarsToScan    = 5000;  // bars replayed on attach to establish the true bias/arm state instead of starting blank
 input bool   AvoidWeekendGap      = false; // false = no behavior change; true = flatten open positions and block new entries ahead of the weekly close
 input int    WeekendFlattenDay    = 5;     // day of week to start flattening (MQL4 DayOfWeek(): 0=Sunday...6=Saturday, 5=Friday)
 input int    WeekendFlattenHour   = 20;    // server-time hour on WeekendFlattenDay to start flattening/blocking (0-23) - tune to your broker's actual weekly close time
+input int    StaleQuoteSeconds    = 120;   // no fresh tick within this many seconds = treat the market as closed/frozen and hold off on new orders
+input int    RetryIntervalSeconds = 5;     // wait before retrying after a temporary trade rejection
 
 string   specLastOuterState  = "IN_CHANNEL";
 string   specArmedRetest     = "NONE";
@@ -47,6 +50,39 @@ int      specFiredGeneration = -1;
 bool     specTouchFiredThisBar = false;
 datetime lastBarTime          = 0;
 datetime lastAlertTime         = 0;
+datetime lastRetryableFailureTime = 0;
+datetime lastSignalDiagnosticBar = 0;
+string   lastSignalDiagnosticState = "";
+bool     signalDiagnosticsReady = false;
+
+void SignalDiagnostic(string reason, double touchTop, double touchBot)
+{
+   if (!SignalDiagnostics || !signalDiagnosticsReady)
+      return;
+
+   datetime barTime = Time[0];
+   if (barTime == lastSignalDiagnosticBar && reason == lastSignalDiagnosticState)
+      return;
+
+   datetime lastQuoteTime = (datetime)MarketInfo(Symbol(), MODE_TIME);
+   int quoteAgeSeconds = (lastQuoteTime > 0) ? (int)(TimeCurrent() - lastQuoteTime) : -1;
+   bool inCooldown = AlertCooldownMinutes > 0 && lastAlertTime > 0 &&
+                     (TimeCurrent() - lastAlertTime) < AlertCooldownMinutes * 60;
+   Print("PB-EMA EA signal diagnostic: ", reason,
+         " armed=", specArmedRetest,
+         " firedThisBar=", specTouchFiredThisBar,
+         " generation=", specArmGeneration,
+         " firedGeneration=", specFiredGeneration,
+         " cooldown=", inCooldown,
+         " tradeAllowed=", IsTradeAllowed(),
+         " symbolTradeAllowed=", (int)MarketInfo(Symbol(), MODE_TRADEALLOWED),
+         " quoteAgeSec=", quoteAgeSeconds,
+         " bid=", DoubleToString(Bid, Digits),
+         " touchTop=", DoubleToString(touchTop, Digits),
+         " touchBot=", DoubleToString(touchBot, Digits));
+   lastSignalDiagnosticBar = barTime;
+   lastSignalDiagnosticState = reason;
+}
 
 int OnInit()
 {
@@ -71,6 +107,7 @@ int OnInit()
       CheckTouchAndFire(bar, false); // false = never place trades for historical touches
    }
    lastBarTime = Time[0];
+   signalDiagnosticsReady = true;
    Print("PB-EMA EA (forex grid variant): backfilled ", barsToScan, " bars - bias=", specLastOuterState,
          " armed=", specArmedRetest, " barsSinceArm=", specBarsSinceArm);
 
@@ -98,6 +135,16 @@ void OnTick()
       ManageSecondEntry();
    }
    ManageOpenPositions();
+}
+
+bool MarketIsOpenForTrading()
+{
+   if (MarketInfo(Symbol(), MODE_TRADEALLOWED) == 0)
+      return false;
+   datetime lastQuoteTime = (datetime)MarketInfo(Symbol(), MODE_TIME);
+   if (lastQuoteTime <= 0)
+      return true;
+   return (TimeCurrent() - lastQuoteTime) <= StaleQuoteSeconds;
 }
 
 // True from WeekendFlattenHour on WeekendFlattenDay through the rest of the week (covers Fri evening + Saturday for a Friday setting).
@@ -209,8 +256,32 @@ void CheckTouchAndFire(int shift, bool allowTrade)
 {
    bool inCooldown = allowTrade && AlertCooldownMinutes > 0 && lastAlertTime > 0 &&
                      (TimeCurrent() - lastAlertTime) < AlertCooldownMinutes * 60;
-   if (specTouchFiredThisBar || inCooldown || specFiredGeneration == specArmGeneration)
+   if (specTouchFiredThisBar)
+   {
+      SignalDiagnostic("blocked:fired_this_bar", 0, 0);
       return;
+   }
+   if (inCooldown)
+   {
+      SignalDiagnostic("blocked:cooldown", 0, 0);
+      return;
+   }
+   if (specFiredGeneration == specArmGeneration)
+   {
+      SignalDiagnostic("blocked:generation_already_fired", 0, 0);
+      return;
+   }
+   if (allowTrade && !MarketIsOpenForTrading())
+   {
+      SignalDiagnostic("blocked:market_or_quote_unavailable", 0, 0);
+      return;
+   }
+   if (allowTrade && lastRetryableFailureTime > 0 &&
+       (TimeCurrent() - lastRetryableFailureTime) < RetryIntervalSeconds)
+   {
+      SignalDiagnostic("blocked:retry_wait", 0, 0);
+      return;
+   }
 
    // Retest must use the EMA channel for the bar being checked. For shift 0 this
    // recalculates the 200 EMA channel on every tick, so the live entry is based
@@ -226,6 +297,7 @@ void CheckTouchAndFire(int shift, bool allowTrade)
       // the upper edge of the live EMA channel. On live ticks, Bid is the chart price.
       bool touched = allowTrade ? (Bid <= touchTop) : (Low[shift] <= touchTop);
       bool valid = SpecEntryOnTouch ? touched : (touched && Close[shift] >= touchTop);
+      SignalDiagnostic(valid ? "buy_touch_met" : "buy_waiting_for_touch", touchTop, touchBot);
       if (valid)
          FireSignal("buy", allowTrade);
    }
@@ -235,19 +307,32 @@ void CheckTouchAndFire(int shift, bool allowTrade)
       // the lower edge of the live EMA channel.
       bool touched = allowTrade ? (Bid >= touchBot) : (High[shift] >= touchBot);
       bool valid = SpecEntryOnTouch ? touched : (touched && Close[shift] <= touchBot);
+      SignalDiagnostic(valid ? "sell_touch_met" : "sell_waiting_for_touch", touchTop, touchBot);
       if (valid)
          FireSignal("sell", allowTrade);
+   }
+   else
+   {
+      SignalDiagnostic("not_armed_for_retest", touchTop, touchBot);
    }
 }
 
 void FireSignal(string side, bool allowTrade)
 {
+   if (!allowTrade)
+   {
+      specTouchFiredThisBar = true;
+      specFiredGeneration = specArmGeneration;
+      return; // historical replay - update state only, never place a real trade
+   }
+   if (!PlaceTrade(side))
+   {
+      lastRetryableFailureTime = TimeCurrent();
+      return;
+   }
    specTouchFiredThisBar = true;
    specFiredGeneration = specArmGeneration;
-   if (!allowTrade)
-      return; // historical replay - update state only, never place a real trade
    lastAlertTime = TimeCurrent();
-   PlaceTrade(side);
 }
 
 bool PositionOpenForThisEA()
@@ -276,20 +361,20 @@ double CalculateLotSize()
    return lots;
 }
 
-void PlaceTrade(string side)
+bool PlaceTrade(string side)
 {
    // One position per magic+symbol at a time - a fresh touch never stacks onto an existing trade.
    if (PositionOpenForThisEA())
    {
       Print("PB-EMA EA: skip ", side, " signal - a position is already open for magic ", MagicNumber);
-      return;
+      return true;
    }
 
    double lots = CalculateLotSize();
    if (lots <= 0)
    {
       Print("PB-EMA EA: skip ", side, " signal - computed lot size is 0");
-      return;
+      return true;
    }
 
    int    orderType;
@@ -313,9 +398,15 @@ void PlaceTrade(string side)
    int ticket = OrderSend(Symbol(), orderType, lots, price, Slippage, sl, tp,
                           "pb-ema-spec-v2", MagicNumber, 0, side == "buy" ? clrLime : clrRed);
    if (ticket < 0)
-      Print("PB-EMA EA: OrderSend failed, error ", GetLastError(), " side=", side, " lots=", lots, " price=", price);
-   else
-      Print("PB-EMA EA: opened ", side, " ticket=", ticket, " lots=", lots, " price=", price, " sl=", sl, " tp=", tp);
+   {
+      int error = GetLastError();
+      bool retryable = (error == 132 || error == 133 || error == 136 || error == 137 || error == 138);
+      Print("PB-EMA EA: OrderSend failed, error ", error, " side=", side, " lots=", lots, " price=", price,
+            " retrying=", retryable);
+      return !retryable;
+   }
+   Print("PB-EMA EA: opened ", side, " ticket=", ticket, " lots=", lots, " price=", price, " sl=", sl, " tp=", tp);
+   return true;
 }
 
 int SecondEntryMagicNumber()

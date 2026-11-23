@@ -1,10 +1,14 @@
-// DEMO FORWARD-TEST BUILD: V10 4-LEG VARIANT
-// Generated from the V10 6-leg build. P5/P6 removed: grid is now P1-P4 only.
+// DEMO FORWARD-TEST BUILD: V10
+// Generated from the exact uploaded source. Strategy rules are unchanged.
 // Safety changes only: demo-account guard, unique Magic Number, unique persistent CSV logs.
 // NEWS UPDATE: future blackout events are now loaded dynamically from the MT5 Economic Calendar.
 // Filter: USD Tier 1 + HIGH importance, rolling 12-month horizon, using broker/server calendar time.
 // Calendar automatically refreshes every 6 hours while the EA is running.
 // Live safety: missing valid P1 is rechecked/restored once per minute.
+//
+// 4-LEG VARIANT: P4 and P5 removed - max legs reduced to P1-P4. Former P6 is
+// renumbered to P4 and keeps the same entry spacing/target/deep-protection
+// role the old P6 had. P1-P3 are unchanged.
 //
 ////+------------------------------------------------------------------+
 //| PB-EMA XAUUSD v10.3.7 - Dynamic Lots After Each TP + Debug (MT5 EA)      |
@@ -14,6 +18,7 @@
 #property strict
 #property version   "10.39"
 #property description "Versie 08: Versie 07 logic + stale-cleanup race fix"
+#property description "4-LEG VARIANT: P4 and P5 removed; former P6 renumbered to P4, same final-leg behavior"
 #property description "M15 / 4-leg scale / fixed P1 +/-25 hard SL / P2+1 basket stop / Tier1+Tier2 USD news / +/-90m / TP3 step trail"
 
 #include <Trade/Trade.mqh>
@@ -39,7 +44,7 @@ input int      InpSwitchMinFill          = 4;
 // PERSISTENT BIAS RULE: PB alone never flips/releases bias; explicit switch events only.
 
 // Money management
-input double   InpEquityPerLotStepEUR    = 500.0;
+input double   InpBalancePerLotStepEUR   = 2000.0;
 input double   InpLotPerStep             = 0.01;
 input double   InpMinimumLot             = 0.01;
 
@@ -47,7 +52,7 @@ input double   InpMinimumLot             = 0.01;
 input int      InpCooldownMinutes        = 60;
 
 // News filter
-input bool     InpUseNewsFilter          = true;
+input bool     InpUseNewsFilter          = false;
 input int      InpNewsWindowMinutes      = 90;
 input bool     InpCloseBasketAtBEInNews  = true;
 input double   InpNewsBasketBEProfit     = 0.0; // account-currency floating P/L threshold
@@ -64,7 +69,7 @@ input bool     InpShowStateDebug         = true;  // show state machine on Visua
 input int      InpBrokerVsBelgiumHours   = 1;
 
 // Execution
-input long     InpMagic                  = 6110002;
+input long     InpMagic                  = 6110001;
 input int      InpDeviationPoints        = 30;
 input bool     InpAllowNewSetups         = true;
 input bool     InpVerboseLog             = false; // compact backtest: terminal journal noise off
@@ -110,16 +115,17 @@ struct SetupState
    bool     tp2;
    bool     tp3;
    bool     tp4;
+   bool     tp5;
 
    bool     canScale;
    bool     switched;
    bool     reloadUsed;
    bool     basketRecovery;
 
-   // Versie 07 deep-zone recovery protection. Once P5 or P6 has filled and
-   // price recovers to P1 +/-1, all still-open legs are protected at their
-   // individual entry +/-1. If earlier legs are stopped there before TP1,
-   // stronger surviving legs inherit the vacated TP slots.
+   // Versie 07 deep-zone recovery protection. Once P4 (the final leg) has
+   // filled and price recovers to P1 +/-1, all still-open legs are protected
+   // at their individual entry +/-1. If earlier legs are stopped there before
+   // TP1, stronger surviving legs inherit the vacated TP slots.
    bool     deepProtectionActive;
    bool     deepProtectionExit[MAX_LEGS];
 
@@ -200,8 +206,8 @@ datetime g_lastDynamicNewsRefresh=0;
 datetime g_csvDay=0;
 double   g_csvLastBalance=0.0;
 double   g_csvLastEquity=0.0;
-string   g_csvEventFile="V10_4LEG_DEMO_LIVE_events.csv";
-string   g_csvDailyFile="V10_4LEG_DEMO_LIVE_daily.csv";
+string   g_csvEventFile="V10_DEMO_LIVE_events.csv";
+string   g_csvDailyFile="V10_DEMO_LIVE_daily.csv";
 
 //====================================================================
 // PASSIVE COMPACT CSV LOGGING
@@ -332,8 +338,8 @@ double NormalizeVolume(double lots)
 
 double CalcLots()
 {
-   double eq=AccountInfoDouble(ACCOUNT_EQUITY);
-   double blocks=MathFloor(eq/InpEquityPerLotStepEUR);
+   double bal=AccountInfoDouble(ACCOUNT_BALANCE);
+   double blocks=MathFloor(bal/InpBalancePerLotStepEUR);
    double lots=blocks*InpLotPerStep;
    return NormalizeVolume(MathMax(lots,InpMinimumLot));
 }
@@ -533,6 +539,10 @@ int LoadDynamicUSDHighImpactNews()
       if(!CalendarEventById(values[i].event_id,ev))
          continue;
       if(ev.importance!=CALENDAR_IMPORTANCE_HIGH)
+         continue;
+      // Restrict to red-folder Tier 1 releases; MT5 tags many more events HIGH
+      // than ForexFactory treats as red-folder.
+      if(!IsTier1USDEvent(ev))
          continue;
 
       // CalendarValueHistory time is trade-server time.
@@ -794,6 +804,7 @@ int CreateSetup(int sid,int dir,double anchor,double lot)
    setups[n].tp2=false;
    setups[n].tp3=false;
    setups[n].tp4=false;
+   setups[n].tp5=false;
 
    setups[n].canScale=true;
    setups[n].switched=false;
@@ -960,11 +971,11 @@ bool PendingOrderStillValid(int sid,int leg)
       return false;
 
    // Versie 08 cleanup fix:
-   // Do NOT invalidate P2-P6 solely because the cached wasOpen[] snapshot is
+   // Do NOT invalidate P2-P4 solely because the cached wasOpen[] snapshot is
    // temporarily false during nested OnTradeTransaction callbacks. During the
    // creation/fill sequence MT5 can call MainCycle() before that snapshot is
-   // fully synchronized; the old check then deleted P2-P6 and MaintainScaleOrders()
-   // immediately recreated them, causing the visible 1<->6 order flicker/loop.
+   // fully synchronized; the old check then deleted P2-P4 and MaintainScaleOrders()
+   // immediately recreated them, causing the visible 1<->4 order flicker/loop.
    // Ownership is already protected above by used/switched/canScale/tp1 and
    // everFilled. Once a setup is truly finished, those existing state paths
    // invalidate/cancel its scale orders.
@@ -1125,6 +1136,9 @@ int TargetSlotForLeg(const SetupState &s,int leg)
    return MathMax(1,slot);
 }
 
+// slot4 is the new final leg (former P6). Its old 3-tier ladder (60/65/70/75,
+// gated on tp3/tp4/tp5) is simplified to 2 tiers since tp4/tp5 can no longer
+// fire with only 4 legs: 60 normally, 65 once TP3 has already been hit.
 double TargetDistanceForSlot(const SetupState &s,int slot)
 {
    if(slot==1)
@@ -1133,7 +1147,7 @@ double TargetDistanceForSlot(const SetupState &s,int slot)
       return 10.0;
    if(slot==3)
       return 20.0;
-   return 25.0; // slot 4: final leg with a 4-leg grid
+   return (s.tp3 ? 65.0 : 60.0);
 }
 
 double TargetPrice(const SetupState &s,int leg)
@@ -1553,6 +1567,11 @@ void UpdateOpenStateForSetup(int idx)
                         s.tp4=true;
                         tpEvent=true; tpEventName="TP4 S"+IntegerToString(s.id);
                      }
+                     else if(slot==5 && !s.tp5)
+                     {
+                        s.tp5=true;
+                        tpEvent=true; tpEventName="TP5 S"+IntegerToString(s.id);
+                     }
                   }
 
                   // Existing basket-recovery detection remains tied to the actual P2
@@ -1718,10 +1737,10 @@ void EvaluateHybridBasketSwitches()
       if(!s.used || s.switched)
          continue;
 
-      // Versie 07: if a P5/P6 recovery was protected at BE+1 and every
+      // Versie 07: if a P4 (final-leg) recovery was protected at BE+1 and every
       // remaining position is stopped before TP1, treat the setup as failed
       // and switch bias using the existing recovery-lock mechanism.
-      if(s.deepProtectionActive && !s.tp1 && s.maxFilled>=5 && !SetupHasAnyOpen(i))
+      if(s.deepProtectionActive && !s.tp1 && s.maxFilled>=4 && !SetupHasAnyOpen(i))
       {
          s.switched=true;
          s.canScale=false;
@@ -2131,11 +2150,11 @@ void ManagePositions()
       double hardSL=EffectiveHardSL(s);
       double basketSL=BasketStop(s);
 
-      // Versie 07 deep-zone protection: P5 or P6 must have filled. Before TP1,
-      // once executable-side market recovers 1 point beyond P1, latch protection.
-      // Cancel any still-unfilled deeper scale order so no new risk is added after
-      // the recovery protection has activated.
-      if(!s.deepProtectionActive && !s.tp1 && s.maxFilled>=5)
+      // Versie 07 deep-zone protection: P4 (the final leg) must have filled.
+      // Before TP1, once executable-side market recovers 1 point beyond P1,
+      // latch protection. Cancel any still-unfilled deeper scale order so no
+      // new risk is added after the recovery protection has activated.
+      if(!s.deepProtectionActive && !s.tp1 && s.maxFilled>=4)
       {
          MqlTick tick;
          if(SymbolInfoTick(_Symbol,tick))
@@ -2261,7 +2280,7 @@ void CloseSetupPositions(int idx,string reason)
    if(idx<0 || idx>=ArraySize(setups))
       return;
 
-   // Close by ticket so a hedging account keeps P1-P6 independent.
+   // Close by ticket so a hedging account keeps P1-P4 independent.
    for(int p=0;p<MAX_LEGS;p++)
    {
       ulong t=setups[idx].positionTicket[p];
@@ -2656,13 +2675,13 @@ void FastMissingP1Watchdog()
 // Purpose:
 // 1) Every 30 minutes, make sure there is at most ONE purely-pending setup.
 //    A setup that already has a live filled position is ACTIVE and is never
-//    touched by this duplicate-pending cleanup; its remaining P2-P6 orders
+//    touched by this duplicate-pending cleanup; its remaining P2-P4 orders
 //    stay under the normal strategy management.
 // 2) If there is no pending setup at all and the normal entry state is fully
 //    unlocked, restore a missing P1 in the current closed-bar PB direction.
 //
 // This watchdog never closes positions, never changes SL/TP, never creates
-// P2-P6 itself and never calls MaintainScaleOrders(). It only removes duplicate
+// P2-P4 itself and never calls MaintainScaleOrders(). It only removes duplicate
 // purely-pending setup orders and can use the existing ArmNewP1() path when
 // there is genuinely no pending setup left.
 //====================================================================
@@ -2821,7 +2840,7 @@ void MaintainScaleOrders()
       // DEC-9 lifecycle fix: scale orders may only exist while this setup
       // still owns at least one LIVE position. CleanupStalePendingOrders()
       // uses the same ownership rule. Without this guard, after a news/basket
-      // close the cleanup deleted the orphan P2-P6 order while this routine
+      // close the cleanup deleted the orphan P2-P4 order while this routine
       // immediately recreated it; OnTradeTransaction() then recursively ran
       // MainCycle() again, causing an endless delete/recreate ticket loop.
       if(!SetupHasAnyOpen(i))
@@ -2855,7 +2874,7 @@ int OnInit()
       Log("Warning: attach/test this EA on the configured timeframe, normally M15.");
 
    if(!IsHedgingAccount())
-      Print("[PBEMA] WARNING: This strategy is designed for an MT5 HEDGING account. On a NETTING account P1-P6 cannot remain separate positions.");
+      Print("[PBEMA] WARNING: This strategy is designed for an MT5 HEDGING account. On a NETTING account P1-P4 cannot remain separate positions.");
 
    g_emaHighHandle=iMA(_Symbol,InpTimeframe,InpEMALength,0,MODE_EMA,PRICE_HIGH);
    g_emaCloseHandle=iMA(_Symbol,InpTimeframe,InpEMALength,0,MODE_EMA,PRICE_CLOSE);

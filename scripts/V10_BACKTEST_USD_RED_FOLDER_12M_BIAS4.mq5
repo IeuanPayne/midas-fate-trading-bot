@@ -1142,8 +1142,8 @@ double TargetDistanceForSlot(const SetupState &s,int slot)
    if(slot==4)
       return 25.0;
    if(slot==5)
-      return (s.tp4 ? 50.0 : (s.tp3 ? 45.0 : 40.0));
-   return (s.tp5 ? 75.0 : (s.tp4 ? 70.0 : (s.tp3 ? 65.0 : 60.0)));
+      return 25.0; // TP5 now targets the same distance as TP4
+   return 25.0; // TP6 now targets the same distance as TP4
 }
 
 double TargetPrice(const SetupState &s,int leg)

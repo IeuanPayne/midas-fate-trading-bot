@@ -1,13 +1,15 @@
 param(
     [Parameter(Mandatory=$true)][string]$Terminal,
-    [ValidateRange(1,117)][int]$Limit = 1,
-    [ValidateRange(0,116)][int]$StartIndex = 0,
+    [int]$Limit = 1,
+    [int]$StartIndex = 0,
     [ValidateRange(1,1440)][int]$TimeoutMinutes = 60
 )
 $ErrorActionPreference = 'Stop'
 $Terminal = (Resolve-Path $Terminal).Path
 $Root = Split-Path $Terminal
 $Jobs = @(Import-Csv (Join-Path $PSScriptRoot 'manifest.csv'))
+if ($Limit -lt 1) { throw 'Limit must be at least 1.' }
+if ($StartIndex -lt 0 -or $StartIndex -ge $Jobs.Count) { throw 'StartIndex is outside the manifest.' }
 if (Get-Process terminal -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Terminal }) {
     throw 'Close the dedicated test terminal first. Do not use the live trading installation.'
 }
@@ -35,6 +37,13 @@ foreach ($Job in ($Jobs | Select-Object -Skip $StartIndex -First $Limit)) {
     $Text = Get-Content $Report -Raw
     if ($Text -notmatch 'Total net profit' -or $Text -notmatch [regex]::Escape($Job.symbol)) {
         throw "Unexpected report: $Name. Set MT4 to English and inspect the tester log."
+    }
+    $BarsMatch = [regex]::Match($Text, '(?is)Bars in test</td>\s*<td[^>]*>\s*([\d,]+)')
+    $TicksMatch = [regex]::Match($Text, '(?is)Ticks modelled</td>\s*<td[^>]*>\s*([\d,]+)')
+    if (-not $BarsMatch.Success -or -not $TicksMatch.Success -or
+        [long]($BarsMatch.Groups[1].Value -replace ',', '') -le 0 -or
+        [long]($TicksMatch.Groups[1].Value -replace ',', '') -le 0) {
+        throw "No usable history in report: $Name. Import M1 history for $($Job.symbol), then rerun this test."
     }
     Copy-Item $Report (Join-Path $PSScriptRoot "reports\$Name.htm")
     $Graph = [IO.Path]::ChangeExtension($Report, '.gif')

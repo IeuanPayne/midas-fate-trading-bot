@@ -30,6 +30,8 @@ input int    HistoryBarsToScan    = 5000;  // bars replayed on attach to establi
 input bool   AvoidWeekendGap      = false; // false = no behavior change; true = flatten open positions and block new entries ahead of the weekly close
 input int    WeekendFlattenDay    = 5;     // day of week to start flattening (MQL4 DayOfWeek(): 0=Sunday...6=Saturday, 5=Friday)
 input int    WeekendFlattenHour   = 20;    // server-time hour on WeekendFlattenDay to start flattening/blocking (0-23) - tune to your broker's actual weekly close time
+input int    StaleQuoteSeconds    = 120;   // no fresh tick within this many seconds = treat the market as closed/frozen and hold off on new orders
+input int    RetryIntervalSeconds = 5;     // how long to wait before retrying a signal after a market-closed/trade-disabled rejection
 
 string   specLastOuterState  = "IN_CHANNEL";
 string   specArmedRetest     = "NONE";
@@ -47,6 +49,10 @@ int      specFiredGeneration = -1;
 bool     specTouchFiredThisBar = false;
 datetime lastBarTime          = 0;
 datetime lastAlertTime         = 0;
+// Quotes can resume slightly before the broker's trade session opens (e.g. a short
+// daily window where ticks flow but OrderSend still rejects with "market closed") -
+// this lets a rejected signal retry instead of being silently lost for the whole arm cycle.
+datetime lastRetryableFailureTime = 0;
 
 int OnInit()
 {
@@ -98,6 +104,21 @@ void OnTick()
       ManageSecondEntry();
    }
    ManageOpenPositions();
+}
+
+// Catches short daily quote-freeze/rollover windows (not just the weekly close) that
+// OrderSend/OrderModify would otherwise reject with error 132 "Market is closed".
+// MODE_TRADEALLOWED alone is unreliable - on many brokers it's a static symbol flag
+// that stays true straight through a closed session, so it's combined with a
+// quote-staleness check (no fresh tick in StaleQuoteSeconds = feed is frozen).
+bool MarketIsOpenForTrading()
+{
+   if (MarketInfo(Symbol(), MODE_TRADEALLOWED) == 0)
+      return false;
+   datetime lastQuoteTime = (datetime)MarketInfo(Symbol(), MODE_TIME);
+   if (lastQuoteTime <= 0)
+      return true; // broker doesn't report MODE_TIME - fall back to the flag above only
+   return (TimeCurrent() - lastQuoteTime) <= StaleQuoteSeconds;
 }
 
 // True from WeekendFlattenHour on WeekendFlattenDay through the rest of the week (covers Fri evening + Saturday for a Friday setting).
@@ -211,6 +232,13 @@ void CheckTouchAndFire(int shift, bool allowTrade)
                      (TimeCurrent() - lastAlertTime) < AlertCooldownMinutes * 60;
    if (specTouchFiredThisBar || inCooldown || specFiredGeneration == specArmGeneration)
       return;
+   // Don't consume this touch while the market is closed/frozen - price can't move
+   // during the closure, so the same retest is still valid once trading reopens.
+   if (allowTrade && !MarketIsOpenForTrading())
+      return;
+   if (allowTrade && lastRetryableFailureTime > 0 &&
+       (TimeCurrent() - lastRetryableFailureTime) < RetryIntervalSeconds)
+      return;
 
    // Retest must use the EMA channel for the bar being checked. For shift 0 this
    // recalculates the 200 EMA channel on every tick, so the live entry is based
@@ -242,12 +270,20 @@ void CheckTouchAndFire(int shift, bool allowTrade)
 
 void FireSignal(string side, bool allowTrade)
 {
+   if (!allowTrade)
+   {
+      specTouchFiredThisBar = true;
+      specFiredGeneration = specArmGeneration;
+      return; // historical replay - update state only, never place a real trade
+   }
+   if (!PlaceTrade(side))
+   {
+      lastRetryableFailureTime = TimeCurrent(); // leave armed - retry on a later tick
+      return;
+   }
    specTouchFiredThisBar = true;
    specFiredGeneration = specArmGeneration;
-   if (!allowTrade)
-      return; // historical replay - update state only, never place a real trade
    lastAlertTime = TimeCurrent();
-   PlaceTrade(side);
 }
 
 bool PositionOpenForThisEA()
@@ -276,20 +312,22 @@ double CalculateLotSize()
    return lots;
 }
 
-void PlaceTrade(string side)
+// Returns true once the signal should be considered consumed (order sent, or a
+// non-retryable reason to give up); false means leave it armed and retry later.
+bool PlaceTrade(string side)
 {
    // One position per magic+symbol at a time - a fresh touch never stacks onto an existing trade.
    if (PositionOpenForThisEA())
    {
       Print("PB-EMA EA: skip ", side, " signal - a position is already open for magic ", MagicNumber);
-      return;
+      return true;
    }
 
    double lots = CalculateLotSize();
    if (lots <= 0)
    {
       Print("PB-EMA EA: skip ", side, " signal - computed lot size is 0");
-      return;
+      return true;
    }
 
    int    orderType;
@@ -313,9 +351,17 @@ void PlaceTrade(string side)
    int ticket = OrderSend(Symbol(), orderType, lots, price, Slippage, sl, tp,
                           "pb-ema-spec-v2", MagicNumber, 0, side == "buy" ? clrLime : clrRed);
    if (ticket < 0)
-      Print("PB-EMA EA: OrderSend failed, error ", GetLastError(), " side=", side, " lots=", lots, " price=", price);
-   else
-      Print("PB-EMA EA: opened ", side, " ticket=", ticket, " lots=", lots, " price=", price, " sl=", sl, " tp=", tp);
+   {
+      int error = GetLastError();
+      // 132 market closed, 133 trade disabled, 136 off quotes, 137 broker busy, 138 requote -
+      // all transient conditions worth retrying rather than abandoning the signal.
+      bool retryable = (error == 132 || error == 133 || error == 136 || error == 137 || error == 138);
+      Print("PB-EMA EA: OrderSend failed, error ", error, " side=", side, " lots=", lots, " price=", price,
+            " retrying=", retryable);
+      return !retryable;
+   }
+   Print("PB-EMA EA: opened ", side, " ticket=", ticket, " lots=", lots, " price=", price, " sl=", sl, " tp=", tp);
+   return true;
 }
 
 int SecondEntryMagicNumber()
@@ -413,6 +459,10 @@ void ManageSecondEntryForParent(int parentTicket, string key)
    if (OrderExistsForMagic(SecondEntryMagicNumber()))
       return;
    if (!OrderSelect(parentTicket, SELECT_BY_TICKET) || OrderCloseTime() != 0)
+      return;
+
+   // Skip for now (don't claim) while the market is closed/frozen - retry once trading reopens.
+   if (!MarketIsOpenForTrading())
       return;
 
    RefreshRates();
@@ -516,6 +566,10 @@ void ManageSecondEntry()
 // TrailingStopPips/BreakEvenOffsetPips behavior once triggered.
 void ManageOpenPositions()
 {
+   // OrderModify also gets rejected with "Market is closed" during the same freeze windows.
+   if (!MarketIsOpenForTrading())
+      return;
+
    double offsetDist = BreakEvenOffsetPips * SpecPipSize;
    double trailDist  = TrailingStopPips * SpecPipSize;
    int    secondMagic = SecondEntryMagicNumber();
