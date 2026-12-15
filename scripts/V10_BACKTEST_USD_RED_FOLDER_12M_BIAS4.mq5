@@ -958,7 +958,7 @@ bool PendingOrderStillValid(int sid,int leg)
    SetupState s=setups[idx];
    int p=leg-1;
 
-   if(!s.used || s.switched || !s.canScale || s.tp1)
+   if(!s.used || s.switched || !s.canScale || s.tp1 || s.deepProtectionActive)
       return false;
 
    // Once a leg has ever filled, a second pending order for that leg is forbidden.
@@ -1213,7 +1213,8 @@ void PlaceScaleOrders(int idx)
 
    SetupState s=setups[idx];
 
-   if(!s.canScale || s.tp1 || InNewsWindow(TimeCurrent()) || InPreCloseWindow() || InPostOpenWindow())
+   if(!s.canScale || s.tp1 || s.deepProtectionActive ||
+      InNewsWindow(TimeCurrent()) || InPreCloseWindow() || InPostOpenWindow())
       return;
 
    for(int leg=2;leg<=6;leg++)
@@ -1608,6 +1609,13 @@ void UpdateOpenStateForSetup(int idx)
                      Log("HARD SL S"+IntegerToString(s.id)+" => RECOVERY LOCK "+(g_recoveryDir==1?"BUY":"SELL")+" after cooldown");
                   }
                }
+            }
+            else
+            {
+               // Trade callbacks can report the position removal before its
+               // exit deal is available in history. Keep wasOpen set so the
+               // next tick/callback retries exit classification.
+               continue;
             }
 
             s.wasOpen[p]=false;
@@ -2830,7 +2838,7 @@ void MaintainScaleOrders()
    {
       SetupState s=setups[i];
 
-      if(!s.used || !s.canScale || s.tp1 || s.switched)
+      if(!s.used || !s.canScale || s.tp1 || s.switched || s.deepProtectionActive)
          continue;
 
       // DEC-9 lifecycle fix: scale orders may only exist while this setup
